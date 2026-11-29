@@ -6799,6 +6799,11 @@ CombatCamlock:AddSlider("OutlineStuds", {
 })
 
 -- CONFIG TAB (RIGHT)
+CombatCamlockConfig:AddCheckbox("CamlockCameraLerp", {
+	Text = "Camera Lock",
+	Default = true,
+})
+
 CombatCamlockConfig:AddCheckbox("CamlockFreePitch", {
 	Text = "Rotation FOV",
 	Default = false,
@@ -7627,11 +7632,20 @@ end)
 
 updatePVPModulesVisibility = function()
 	local isCam = (Toggles.Camlock and Toggles.Camlock.Value) or false
+	local isCamLerp = (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) or false
 	local isCLSlot = (Toggles.CamlockSlotSystem and Toggles.CamlockSlotSystem.Value) or false
 	local isWaterBypass = (Toggles.WaterBypass and Toggles.WaterBypass.Value) or false
 
 	local isOutline = isCam and ((Toggles.Outline and Toggles.Outline.Value) or (Toggles.Cutline and Toggles.Cutline.Value) or false)
 
+	if Toggles.CamlockCameraLerp then
+		if Toggles.CamlockCameraLerp.Visible ~= nil then
+			Toggles.CamlockCameraLerp.Visible = true
+		end
+		if Toggles.CamlockCameraLerp.Holder then
+			Toggles.CamlockCameraLerp.Holder.Visible = true
+		end
+	end
 	if Toggles.CamlockFreePitch then
 		if Toggles.CamlockFreePitch.Visible ~= nil then
 			Toggles.CamlockFreePitch.Visible = true
@@ -7641,20 +7655,20 @@ updatePVPModulesVisibility = function()
 		end
 	end
 	if Options.CamlockSmoothness then
-		Options.CamlockSmoothness.Visible = isCam
+		Options.CamlockSmoothness.Visible = isCamLerp
 		if Options.CamlockSmoothness.Holder then
-			Options.CamlockSmoothness.Holder.Visible = isCam
+			Options.CamlockSmoothness.Holder.Visible = isCamLerp
 		end
 	end
 	if Options.CamlockTurnSmoothness then
-		Options.CamlockTurnSmoothness.Visible = isCam
+		Options.CamlockTurnSmoothness.Visible = isCamLerp
 		if Options.CamlockTurnSmoothness.Holder then
-			Options.CamlockTurnSmoothness.Holder.Visible = isCam
+			Options.CamlockTurnSmoothness.Holder.Visible = isCamLerp
 		end
 	end
 	-- The aim part is shared by the camlock and the water aimbot, so it shows
 	-- whenever either of them can use it.
-	local showAimPart = isCam or isWaterBypass
+	local showAimPart = isCamLerp or isWaterBypass
 	if Options.CamlockAimPart then
 		Options.CamlockAimPart.Visible = showAimPart
 		if Options.CamlockAimPart.Holder then
@@ -9501,43 +9515,43 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- The camera lock now always runs while a target is held (it
-					-- used to need the Camera Lock toggle), so the target can never
-					-- slide off to the side of the screen.
-					local camera = workspace.CurrentCamera
-					if camera then
-						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
-						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-						if aimPart then
-							local aimPos = aimPart.Position
-							-- Aim Prediction is built in (2) and Vertical Offset is 0,
-							-- so neither is exposed as a slider anymore.
-							local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
-							aimPos = aimPos + (targetVel * 0.2)
-							local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-							local lerpFactor = math.clamp(smoothness, 0.01, 1)
+					-- True Camera Interpolation (Smooth Lerp). In water this always
+					-- runs, since the body can't be turned to aim anymore.
+					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
+						local camera = workspace.CurrentCamera
+						if camera then
+							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
+							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+							if aimPart then
+								local aimPos = aimPart.Position
+								-- Aim Prediction is built in (2) and Vertical Offset is 0,
+								-- so neither is exposed as a slider anymore.
+								local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+								aimPos = aimPos + (targetVel * 0.2)
+								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-							local curCF = camera.CFrame
-							local curLook = curCF.LookVector
-							local curPitch = math.asin(math.clamp(curLook.Y, -1, 1))
+								-- On land the camera is locked horizontally onto the target so
+								-- they can never slide off screen, while up/down stays free. In
+								-- water the lock follows the target on both axes.
+								if not inWater then
+									-- Keep up/down free: track only the yaw (horizontal aim) onto
+									-- the target so they stay centred while vertical stays free.
+									local curCF = camera.CFrame
+									local look = curCF.LookVector
+									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
 
-							local toTarget = aimPos - curCF.Position
-							local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-							if flatDir.Magnitude > 0.001 then
-								-- Snap the yaw straight onto the target every frame, so
-								-- the mouse can't drag the screen left or right off them.
-								local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-
-								-- Keep the old soft pitch follow, so looking up and down
-								-- still feels the same. "Rotation FOV" (Free Pitch) leaves
-								-- it fully under the player's control.
-								local newPitch = curPitch
-								if not (Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater) then
-									local targetPitch = math.atan2(toTarget.Y, flatDir.Magnitude)
-									newPitch = curPitch + (targetPitch - curPitch) * lerpFactor
+									local toTarget = aimPos - curCF.Position
+									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+									if flatDir.Magnitude > 0.001 then
+										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
+									end
+								else
+									-- Default lock: the camera fully follows the target (pitch included)
+									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
+									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
 								end
-
-								camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(newPitch, targetYaw, 0)
 							end
 						end
 					end
@@ -9562,6 +9576,14 @@ Toggles.Camlock:OnChanged(function()
 		end
 	end
 end)
+
+if Toggles.CamlockCameraLerp then
+	Toggles.CamlockCameraLerp:OnChanged(function()
+		if updatePVPModulesVisibility then
+			updatePVPModulesVisibility()
+		end
+	end)
+end
 
 if Toggles.CamlockSlotSystem then
 	Toggles.CamlockSlotSystem:OnChanged(function()
