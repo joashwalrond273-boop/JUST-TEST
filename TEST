@@ -1410,17 +1410,10 @@ local function isAdvanceSlotAllowed(slotOption)
 end
 
 -- Water Bypass helpers. Globals on purpose: the main chunk is already at Luau's
--- 200-local register limit. The module only counts as active while in the water
--- AND holding one of the tools picked in the camlock Spear / Sword lists.
-function isHoldingWaterTool()
-	if isAdvanceSlotAllowed(Options.SpearSlot) then return true end
-	if isAdvanceSlotAllowed(Options.SwordSlot) then return true end
-	return false
-end
-
+-- 200-local register limit. The module counts as active while Fix Swim Motion is
+-- on and the player is in the water; which tool is held no longer matters.
 function isWaterBypassActive(inWater)
 	if not (Toggles.WaterBypass and Toggles.WaterBypass.Value) then return false end
-	if not isHoldingWaterTool() then return false end
 	if inWater == nil then
 		inWater = isInWater()
 	end
@@ -9078,7 +9071,7 @@ do
 	local aimlockTarget = nil
 	local aimlockNextPick = 0
 
-	local function aimlockStep()
+	local function aimlockStep(dt)
 		-- Runs in the water with Water Bypass, and anywhere else while names are
 		-- picked in the Blacklist (then it only locks onto those names). The water
 		-- sample is throttled: isWaterBypassActive() would otherwise fire a
@@ -9128,8 +9121,13 @@ do
 			return
 		end
 
+		-- Frame-rate independent smoothing. A fixed per-frame lerp moved the
+		-- camera further per frame on a high FPS PC than on a low FPS phone, so
+		-- the lock crawled and snapped. Scaling the alpha by dt keeps the exact
+		-- same feel on every device.
 		local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-		local lerpFactor = math.clamp(smoothness, 0.01, 1)
+		local step = math.clamp(dt or 0, 0, 0.1)
+		local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * step)
 		camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
 	end
 
