@@ -9116,22 +9116,7 @@ do
 
 		local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
 		local lerpFactor = math.clamp(smoothness, 0.01, 1)
-
-		-- On land keep the target horizontally centred with no lag so they can
-		-- never drift off the screen (up/down stays free). In water the camera
-		-- has to aim on both axes, so it follows smoothly.
-		if TSG_SampleInWater() then
-			camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
-		else
-			local curCF = camera.CFrame
-			local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
-			local toTarget = aimPart.Position - curCF.Position
-			local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-			if flatDir.Magnitude > 0.001 then
-				local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-				camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
-			end
-		end
+		camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
 	end
 
 	-- The aimlock can only do anything while Water Bypass is on or names are
@@ -9530,43 +9515,35 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- True Camera Interpolation (Smooth Lerp). In water this always
-					-- runs, since the body can't be turned to aim anymore.
-					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
-						local camera = workspace.CurrentCamera
-						if camera then
-							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
-							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-							if aimPart then
-								local aimPos = aimPart.Position
-								-- Aim Prediction is built in (2) and Vertical Offset is 0,
-								-- so neither is exposed as a slider anymore.
-								local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
-								aimPos = aimPos + (targetVel * 0.2)
-								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-								local lerpFactor = math.clamp(smoothness, 0.01, 1)
+					-- The camera always keeps the target horizontally centred so
+					-- they can never walk off the screen, whatever turned the
+					-- camlock on. Up/down stays free on land; in water the camera
+					-- also tracks up/down, since the body can't be turned to aim.
+					local camera = workspace.CurrentCamera
+					if camera then
+						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
+						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+						if aimPart then
+							local aimPos = aimPart.Position
+							-- Aim Prediction is built in (2) and Vertical Offset is 0,
+							-- so neither is exposed as a slider anymore.
+							local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+							aimPos = aimPos + (targetVel * 0.2)
+							local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+							local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								-- On land the camera is locked horizontally onto the target so
-								-- they can never slide off screen, while up/down stays free. In
-								-- water the lock follows the target on both axes.
-								if not inWater then
-									-- Keep up/down free: track only the yaw (horizontal aim) onto
-									-- the target so they stay centred while vertical stays free.
-									local curCF = camera.CFrame
-									local look = curCF.LookVector
-									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
-
-									local toTarget = aimPos - curCF.Position
-									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-									if flatDir.Magnitude > 0.001 then
-										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
-									end
-								else
-									-- Default lock: the camera fully follows the target (pitch included)
-									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
-									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+							local curCF = camera.CFrame
+							local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
+							local toTarget = aimPos - curCF.Position
+							local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+							if flatDir.Magnitude > 0.001 then
+								local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+								local pitch = curPitch
+								if inWater then
+									local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
+									pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
 								end
+								camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(pitch, targetYaw, 0)
 							end
 						end
 					end
