@@ -9515,12 +9515,12 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- The camera always keeps the target horizontally centred so
-					-- they can never walk off the screen, whatever turned the
-					-- camlock on. Up/down stays free on land; in water the camera
-					-- also tracks up/down, since the body can't be turned to aim.
+					-- The camera keeps the target horizontally centred so they can
+					-- never walk off the screen. It only runs while "Camera Lock"
+					-- is ticked, or in water where the body can't be turned to aim.
+					-- Up/down stays free on land; in water it also tracks up/down.
 					local camera = workspace.CurrentCamera
-					if camera then
+					if camera and (inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value)) then
 						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
 						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
 						if aimPart then
