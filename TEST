@@ -5369,7 +5369,7 @@ MainLeft:AddSlider("AutoJumpStuds", {
 MainLeft:AddSlider("AutoJumpDelay", {
 	Text = "Auto Jump Delay",
 	Default = 0.25,
-	Min = 0.05,
+	Min = 0.02,
 	Max = 2,
 	Rounding = 2,
 	Compact = true,
@@ -9525,9 +9525,11 @@ Toggles.Camlock:OnChanged(function()
 					-- body already faces. The body turn is smoothed, so following the
 					-- body (instead of the raw target position) keeps the back to the
 					-- screen the whole time rather than swinging round to show the
-					-- sides mid-turn. The view is kept perfectly level, so it can't be
-					-- steered side to side or up and down in either camera mode.
-					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
+					-- sides mid-turn.
+					-- "Rotation FOV" (CamlockFreePitch) overrides this lock and hands
+					-- the view back to the player, so they can look side to side and
+					-- up and down freely. The whole lock is skipped while it is on.
+					if not (Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value) and (inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value)) then
 						local camera = workspace.CurrentCamera
 						if camera then
 							local pivotPos = root.Position
