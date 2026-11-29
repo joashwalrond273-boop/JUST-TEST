@@ -3200,7 +3200,7 @@ MiscGroup:AddDropdown("HitSoundSelect", {
 
 MiscGroup:AddDropdown("HitEffectSelect", {
 	Text = "Hit Effect",
-	Values = { "None", "Lightning", "Smoke", "Fire", "Explosion", "Ice", "Poison", "Shockwave", "Blood", "Sakura", "Void", "Holy", "Shadow", "Water", "Sand", "Leaf", "Fireworks", "Meteor", "Rainbow", "Black Hole", "Tornado", "Snow", "Hearts", "Slash", "Nuke", "Soul" },
+	Values = { "None", "Lightning", "Fire", "Explosion", "Poison", "Shockwave", "Blood", "Sakura", "Void", "Holy", "Shadow", "Water", "Fireworks", "Meteor", "Rainbow", "Black Hole", "Tornado", "Hearts", "Slash", "Nuke", "Soul" },
 	Default = "None",
 })
 
@@ -3362,6 +3362,17 @@ Xeno_PlayHitEffect = function(hitArgs)
 		fxFolder.Name = "XenoHitFX"
 		fxFolder.Parent = workspace
 
+		-- Keep only a handful of bursts alive at once. A fast weapon can spawn these
+		-- ~12 times a second and each one brings a folder, a part and several
+		-- emitters, so the oldest is dropped once the cap is reached instead of
+		-- letting them pile up (which is what heated phones up during fights).
+		TSG_HitFXActive = TSG_HitFXActive or {}
+		table.insert(TSG_HitFXActive, fxFolder)
+		while #TSG_HitFXActive > 10 do
+			local oldest = table.remove(TSG_HitFXActive, 1)
+			if oldest and oldest.Parent then oldest:Destroy() end
+		end
+
 		local anchor = Instance.new("Part")
 		anchor.Name = "XenoFXAnchor"
 		anchor.Anchored = true
@@ -3442,27 +3453,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				bolt.CFrame = CFrame.lookAt(fromPos + delta * 0.5, toPos)
 				bolt.Parent = fxFolder
 			end
-		elseif selected == "Smoke" then
-			emitWindow = 0.6
-			totalLife = 2.6
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(80, 80, 80), Color3.fromRGB(190, 190, 190)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2.5),
-					NumberSequenceKeypoint.new(1, 10),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.35),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1.4, 1.9),
-				Rate = 50,
-				Speed = NumberRange.new(3, 7),
-				SpreadAngle = Vector2.new(40, 40),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-60, 60),
-			})
 		elseif selected == "Fire" then
 			-- Big flames that cling to the target's body for ~1 second.
 			emitWindow = 1
@@ -3544,51 +3534,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				Rate = 90,
 				Speed = NumberRange.new(6, 12),
 				SpreadAngle = Vector2.new(180, 180),
-			})
-		elseif selected == "Ice" then
-			emitWindow = 0.35
-			totalLife = 1.4
-
-			local chill = Instance.new("PointLight")
-			chill.Color = Color3.fromRGB(150, 210, 255)
-			chill.Range = 20
-			chill.Brightness = 2
-			chill.Parent = anchor
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(210, 245, 255), Color3.fromRGB(80, 160, 255)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 4),
-					NumberSequenceKeypoint.new(1, 0),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.7, 1.1),
-				Rate = 130,
-				Speed = NumberRange.new(10, 22),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 0.7,
-			})
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(180, 230, 255), Color3.fromRGB(90, 170, 255)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2),
-					NumberSequenceKeypoint.new(1, 7),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.4),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.8, 1.2),
-				Rate = 70,
-				Speed = NumberRange.new(3, 8),
-				SpreadAngle = Vector2.new(60, 60),
-				LightEmission = 0.4,
 			})
 		elseif selected == "Poison" then
 			emitWindow = 0.6
@@ -3868,55 +3813,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				Acceleration = Vector3.new(0, -70, 0),
 				LightEmission = 0.4,
 			})
-		elseif selected == "Sand" then
-			emitWindow = 0.35
-			totalLife = 1.6
-
-			-- Dry dust kicked up by the hit.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(224, 194, 132), Color3.fromRGB(150, 116, 60)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.2),
-					NumberSequenceKeypoint.new(1, 5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.45),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.6, 1),
-				Rate = 140,
-				Speed = NumberRange.new(10, 20),
-				SpreadAngle = Vector2.new(120, 120),
-				Acceleration = Vector3.new(0, -25, 0),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-140, 140),
-			})
-		elseif selected == "Leaf" then
-			emitWindow = 0.7
-			totalLife = 2.6
-
-			-- Leaves that flutter down around the impact.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(120, 210, 90), Color3.fromRGB(60, 130, 45)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.4),
-					NumberSequenceKeypoint.new(1, 0.8),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.2),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1.1, 1.7),
-				Rate = 60,
-				Speed = NumberRange.new(2, 6),
-				SpreadAngle = Vector2.new(180, 180),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-200, 200),
-				Acceleration = Vector3.new(0, -10, 0),
-				LightEmission = 0.25,
-			})
 		elseif selected == "Fireworks" then
 			emitWindow = 0.12
 			totalLife = 2
@@ -4107,33 +4003,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				RotSpeed = NumberRange.new(-500, 500),
 				Acceleration = Vector3.new(0, 40, 0),
 			})
-		elseif selected == "Snow" then
-			emitWindow = 0.4
-			totalLife = 2.4
-
-			local cold = Instance.new("PointLight")
-			cold.Color = Color3.fromRGB(190, 225, 255)
-			cold.Range = 24
-			cold.Brightness = 3
-			cold.Parent = anchor
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 225, 255)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.6),
-					NumberSequenceKeypoint.new(1, 1.4),
-				}),
-				Transparency = NumberSequence.new(0.1),
-				Lifetime = NumberRange.new(0.9, 1.5),
-				Rate = 180,
-				Speed = NumberRange.new(6, 16),
-				SpreadAngle = Vector2.new(180, 180),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-180, 180),
-				Acceleration = Vector3.new(0, -6, 0),
-				LightEmission = 0.6,
-			})
 		elseif selected == "Hearts" then
 			emitWindow = 0.3
 			totalLife = 2.2
@@ -4313,6 +4182,17 @@ Xeno_PlayHitEffect = function(hitArgs)
 			})
 		end
 
+		-- Boost Performance drops the dynamic lights each effect adds: several lit
+		-- up at once is one of the bigger per-hit GPU costs on a phone.
+		if TSG_LowGraphics and TSG_LowGraphics() then
+			for _, obj in ipairs(fxFolder:GetDescendants()) do
+				if obj:IsA("PointLight") then obj:Destroy() end
+			end
+			for _, obj in ipairs(extras) do
+				if obj:IsA("PointLight") then obj:Destroy() end
+			end
+		end
+
 		-- Stop emitting after the window, then let the particles fade out.
 		task.delay(emitWindow, function()
 			for _, pe in ipairs(emitters) do
@@ -4328,6 +4208,10 @@ Xeno_PlayHitEffect = function(hitArgs)
 				if obj and obj.Parent then obj:Destroy() end
 			end
 			if fxFolder and fxFolder.Parent then fxFolder:Destroy() end
+			if TSG_HitFXActive then
+				local idx = table.find(TSG_HitFXActive, fxFolder)
+				if idx then table.remove(TSG_HitFXActive, idx) end
+			end
 		end)
 	end)
 end
@@ -6013,6 +5897,11 @@ MainLeft:AddCheckbox("WalkOnWater", {
 	Default = false,
 })
 
+MainLeft:AddCheckbox("Noclip", {
+	Text = "Noclip",
+	Default = false,
+})
+
 MainLeft:AddCheckbox("FastPickup", {
 	Text = "Auto Pickup",
 	Default = false,
@@ -7466,13 +7355,6 @@ CombatCamlock:AddDropdown("CamlockIgnoreTeams", {
 	Multi = true,
 })
 
--- Skips everyone in your kingdom and in any allied kingdom. The allied list is
--- read straight from ReplicatedStorage.kingdoms (see TSG_IsKingdomAlly below).
-CombatCamlock:AddCheckbox("CamlockKingdomAlly", {
-	Text = "Ignore Kingdom Allies",
-	Default = false,
-})
-
 CombatCamlock:AddDropdown("CamlockTarget", {
 	Text = "Target Player",
 	Values = {"All"},
@@ -8430,14 +8312,6 @@ updatePVPModulesVisibility = function()
 		Options.CamlockIgnoreTeams.Visible = isIgnoreAlly
 		if Options.CamlockIgnoreTeams.Holder then
 			Options.CamlockIgnoreTeams.Holder.Visible = isIgnoreAlly
-		end
-	end
-	if Toggles.CamlockKingdomAlly then
-		if Toggles.CamlockKingdomAlly.Visible ~= nil then
-			Toggles.CamlockKingdomAlly.Visible = true
-		end
-		if Toggles.CamlockKingdomAlly.Holder then
-			Toggles.CamlockKingdomAlly.Holder.Visible = true
 		end
 	end
 	if Toggles.Outline then
@@ -9882,158 +9756,6 @@ function isCamlockListActive()
 	return next(list) ~= nil
 end
 
--- ==========================================
--- Kingdom allies. ReplicatedStorage.kingdoms holds one entry per kingdom:
---   kingdoms[<name>].members       -> folder of the players in that kingdom
---   kingdoms[<name>].relationships -> folder of the other kingdoms, each child
---                                     carrying the status ("Ally", "Enemy",
---                                     "Neutral", ...) as its value or in an
---                                     attribute.
--- While "Ignore Kingdom Allies" is on, the camlock skips everyone in your own
--- kingdom as well as anyone in an allied one. The tree is cached and refreshed
--- a few seconds at a time so the per-frame target loop never walks it.
--- Globals on purpose: the main chunk is at Luau's 200-local register limit.
-
-TSG_KingdomAllyNames = {}
-TSG_KingdomAllyIds = {}
-TSG_KingdomAllyNext = 0
-
-function TSG_KingdomStatusIsAlly(value)
-	if type(value) ~= "string" or value == "" then return false end
-	local text = string.lower(value)
-	return string.find(text, "ally", 1, true) ~= nil or string.find(text, "alliance", 1, true) ~= nil
-end
-
-function TSG_KingdomChildValue(child)
-	local ok, value = pcall(function() return child.Value end)
-	if ok then return value end
-	return nil
-end
-
--- True when a relationships child marks the other kingdom as an ally.
-function TSG_KingdomChildIsAlly(child)
-	for _, attr in ipairs({"Status", "status", "Relationship", "relationship", "Relation", "relation", "Type", "type"}) do
-		local value = child:GetAttribute(attr)
-		if type(value) == "string" and value ~= "" then
-			return TSG_KingdomStatusIsAlly(value)
-		end
-	end
-	local value = TSG_KingdomChildValue(child)
-	if type(value) == "string" and value ~= "" then
-		return TSG_KingdomStatusIsAlly(value) or TSG_KingdomStatusIsAlly(child.Name)
-	end
-	return TSG_KingdomStatusIsAlly(child.Name)
-end
-
--- Name of the other kingdom a relationships child points at.
-function TSG_KingdomRelationshipName(child)
-	local value = TSG_KingdomChildValue(child)
-	if typeof(value) == "Instance" then return value.Name end
-	if TSG_KingdomStatusIsAlly(child.Name) and type(value) == "string" and value ~= "" then
-		return value
-	end
-	return child.Name
-end
-
-function TSG_RefreshKingdomAllies(force)
-	local now = os.clock()
-	if not force and now < TSG_KingdomAllyNext then return end
-	TSG_KingdomAllyNext = now + 3
-
-	local names, ids = {}, {}
-	pcall(function()
-		local kingdoms = ReplicatedStorage:FindFirstChild("kingdoms")
-		if not kingdoms then return end
-
-		-- Which kingdom are we in?
-		local myKingdom
-		if TSG.ClientData and TSG.ClientData.getKingdom then
-			local k = TSG.ClientData.getKingdom()
-			if typeof(k) == "Instance" then k = k.Name end
-			if type(k) == "table" then k = k.Name or k.name or k.kingdom or k.Kingdom end
-			if type(k) == "string" and k ~= "" then myKingdom = k end
-		end
-		if not myKingdom then
-			local attr = LocalPlayer:GetAttribute("Kingdom") or LocalPlayer:GetAttribute("Clan") or LocalPlayer:GetAttribute("Tribe")
-			if type(attr) == "string" and attr ~= "" then myKingdom = attr end
-		end
-		-- Fallback: the kingdom whose members folder lists us.
-		if not myKingdom then
-			for _, kingdom in ipairs(kingdoms:GetChildren()) do
-				local members = kingdom:FindFirstChild("members")
-				if members then
-					for _, child in ipairs(members:GetChildren()) do
-						local v = TSG_KingdomChildValue(child)
-						if v == LocalPlayer
-							or (typeof(v) == "Instance" and v:IsA("Player") and v.Name == LocalPlayer.Name)
-							or (type(v) == "string" and v == LocalPlayer.Name)
-							or child.Name == LocalPlayer.Name then
-							myKingdom = kingdom.Name
-							break
-						end
-					end
-				end
-				if myKingdom then break end
-			end
-		end
-		if not myKingdom then return end
-
-		local myNode = kingdoms:FindFirstChild(myKingdom)
-		if not myNode then return end
-
-		-- Our own kingdom plus every relationship flagged as an ally.
-		local friendly = { [myKingdom] = true }
-		local relationships = myNode:FindFirstChild("relationships")
-		if relationships then
-			for _, child in ipairs(relationships:GetChildren()) do
-				if TSG_KingdomChildIsAlly(child) then
-					local allyName = TSG_KingdomRelationshipName(child)
-					if allyName and allyName ~= "" then
-						friendly[allyName] = true
-					end
-				end
-			end
-		end
-
-		-- Pull the player names out of every friendly kingdom's members folder.
-		for kingdomName in pairs(friendly) do
-			local node = kingdomName and kingdoms:FindFirstChild(kingdomName)
-			local members = node and node:FindFirstChild("members")
-			if members then
-				for _, child in ipairs(members:GetChildren()) do
-					local value = TSG_KingdomChildValue(child)
-					if typeof(value) == "Instance" and value:IsA("Player") then
-						names[value.Name] = true
-						ids[value.UserId] = true
-					elseif type(value) == "string" and value ~= "" then
-						names[value] = true
-					elseif type(value) == "number" then
-						ids[value] = true
-					end
-					-- Children that only carry a marker (true / empty) are named
-					-- after the player instead.
-					if child.ClassName ~= "Folder" and (value == nil or value == true or value == "") then
-						names[child.Name] = true
-					end
-				end
-			end
-		end
-	end)
-
-	TSG_KingdomAllyNames = names
-	TSG_KingdomAllyIds = ids
-end
-
--- True when the player shares our kingdom or is in one allied with ours.
-function TSG_IsKingdomAlly(player)
-	if not player or player == LocalPlayer then return false end
-	TSG_RefreshKingdomAllies(false)
-	local names, ids = TSG_KingdomAllyNames, TSG_KingdomAllyIds
-	if names[player.Name] then return true end
-	if player.UserId and ids[player.UserId] then return true end
-	return false
-end
-
 Toggles.Camlock:OnChanged(function()
 	disconnect("Camlock")
 	disconnect("CamlockPlayerAdded")
@@ -10133,7 +9855,6 @@ Toggles.Camlock:OnChanged(function()
 			-- Ignoring teammates is built in for Camlock (no checkbox).
 			local ignoreTeam = true
 			local ignoreAlly = Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value
-			local ignoreKingdomAlly = Toggles.CamlockKingdomAlly and Toggles.CamlockKingdomAlly.Value
 			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value or {}
 
 			local function isExcludedTeam(p)
@@ -10164,7 +9885,6 @@ Toggles.Camlock:OnChanged(function()
 			local function camlockTargetValid(p)
 				if not p or p == LocalPlayer then return false end
 				if isCamlockBlacklisted(p) then return false end
-				if ignoreKingdomAlly and TSG_IsKingdomAlly(p) then return false end
 				local c = p.Character
 				if not c then return false end
 				if ignoreTeam and isSameTeamOnly(p) then return false end
@@ -10236,7 +9956,7 @@ Toggles.Camlock:OnChanged(function()
 				local outlineTargetSetting = (Options.OutlineTarget and Options.OutlineTarget.Value) or "All"
 				for _, otherPlayer in ipairs(camlockPlayers) do
 					if otherPlayer ~= LocalPlayer and otherPlayer.Character then
-						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) and not (ignoreKingdomAlly and TSG_IsKingdomAlly(otherPlayer)) then
+						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) then
 							local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
 							local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if otherRoot and otherHum and otherHum.Health > 0 then
@@ -10375,12 +10095,16 @@ Toggles.Camlock:OnChanged(function()
 							local turnSpeed = (Options.CamlockTurnSmoothness and Options.CamlockTurnSmoothness.Value) or 0.2
 							local turnAlpha = 1 - math.exp(-math.clamp(turnSpeed, 0.01, 1) * 60 * dt)
 							local newYaw = curYaw + yawDelta * turnAlpha
-							root.CFrame = CFrame.new(myPos) * CFrame.Angles(0, newYaw, 0)
+							-- Rotate about the LIVE root position. Writing the frame-start
+							-- snapshot back moved the body to wherever the outline/pull
+							-- offsets had pushed that snapshot, which is what slid the
+							-- character off the centre of the screen mid-fight.
+							root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, newYaw, 0)
 						else
-							root.CFrame = CFrame.new(myPos) * CFrame.Angles(0, curYaw, 0)
+							root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, curYaw, 0)
 						end
 					elseif not inWater then
-						root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
 					-- True Camera Interpolation (Smooth Lerp). In water this always
@@ -10433,7 +10157,7 @@ Toggles.Camlock:OnChanged(function()
 				UserInputService.MouseIconEnabled = not inWater
 				hum.AutoRotate = true
 				if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
-					root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+					root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 				end
 			end
 		end))
@@ -10465,14 +10189,6 @@ end
 
 if Toggles.CamlockIgnoreAlly then
 	Toggles.CamlockIgnoreAlly:OnChanged(function()
-		if updatePVPModulesVisibility then
-			updatePVPModulesVisibility()
-		end
-	end)
-end
-
-if Toggles.CamlockKingdomAlly then
-	Toggles.CamlockKingdomAlly:OnChanged(function()
 		if updatePVPModulesVisibility then
 			updatePVPModulesVisibility()
 		end
@@ -12228,6 +11944,67 @@ do
 	end)
 end
 
+-- Noclip (ported from the old uriel script): clears CanCollide on the character
+-- so you can walk through walls. The character's parts are cached and the pass
+-- only touches those parts instead of running GetDescendants() on the whole
+-- character every physics step, which is what made the old version heat up a
+-- phone. Respawns rebuild the cache automatically.
+do
+	local noclipParts = {}
+	local noclipCharacter = nil
+	local noclipAddedConn = nil
+
+	local function setNoclipCharacter(character)
+		if noclipAddedConn then
+			noclipAddedConn:Disconnect()
+			noclipAddedConn = nil
+		end
+		table.clear(noclipParts)
+		noclipCharacter = character
+		if not character then return end
+		for _, descendant in ipairs(character:GetDescendants()) do
+			if descendant:IsA("BasePart") then
+				noclipParts[descendant] = true
+			end
+		end
+		noclipAddedConn = character.DescendantAdded:Connect(function(descendant)
+			if descendant:IsA("BasePart") then
+				noclipParts[descendant] = true
+			end
+		end)
+	end
+
+	Toggles.Noclip:OnChanged(function()
+		disconnect("Noclip")
+
+		-- Put collision back on everything that was cleared.
+		for part in pairs(noclipParts) do
+			if part.Parent then
+				part.CanCollide = true
+			end
+		end
+		setNoclipCharacter(nil)
+
+		if not Toggles.Noclip.Value then return end
+
+		track("Noclip", RunService.Stepped:Connect(function()
+			local character = getCharacter()
+			if character ~= noclipCharacter then
+				setNoclipCharacter(character)
+			end
+			for part in pairs(noclipParts) do
+				if part.Parent then
+					if part.CanCollide then
+						part.CanCollide = false
+					end
+				else
+					noclipParts[part] = nil
+				end
+			end
+		end))
+	end)
+end
+
 updateFlightVisibility = function()
 	local isInvisFly = (Toggles.InvisibleFlyToggle and Toggles.InvisibleFlyToggle.Value) or false
 
@@ -12287,7 +12064,7 @@ MoveMountAura:AddSlider("MountSpeedValue", {
 	Text = "Mount Speed Value",
 	Default = 35,
 	Min = 16,
-	Max = 300,
+	Max = 150,
 	Rounding = 1,
 	Compact = true,
 })
@@ -12296,7 +12073,7 @@ MoveMountAura:AddSlider("MountFlySpeed", {
 	Text = "Mount Fly Speed",
 	Default = 50,
 	Min = 10,
-	Max = 200,
+	Max = 50,
 	Rounding = 0,
 	Compact = true,
 })
@@ -15196,11 +14973,10 @@ track("TeleportResetRespawn", LocalPlayer.CharacterAdded:Connect(function()
 
 	disconnect("TeleportGlue")
 
-	-- Fling-guard teleports (glue == true) warp the instant the character exists;
-	-- everything else pauses a second so the fresh character has settled first.
-	if glue ~= true then
-		task.wait(1)
-	end
+	-- Wait a second after the fresh character spawns so it has settled before the
+	-- warp. This now also applies to the meteor teleport (glue == true), which used
+	-- to warp the instant the character existed.
+	task.wait(1)
 
 	-- Grab the fresh character the moment its root exists (~1 frame).
 	local root = getRootPart()
@@ -18568,7 +18344,6 @@ local invisibleFlyVars = {
 	wasInvisibleFlyEnabled = false,
 	connection = nil,
 	highlight = nil,
-	didFly = false,
 }
 
 local function onInvisibleFlyToggle(state)
@@ -18579,7 +18354,6 @@ local function onInvisibleFlyToggle(state)
 
 	if state then
 		invisibleFlyVars.wasInvisibleFlyEnabled = true
-		invisibleFlyVars.didFly = false
 		task.spawn(function()
 			repeat
 				task.wait()
@@ -18593,28 +18367,11 @@ local function onInvisibleFlyToggle(state)
 			hl.FillColor = Options.InvisibleFlyFillColor.Value
 			hl.OutlineColor = Options.InvisibleFlyOutlineColor.Value
 			hl.FillTransparency = 0.3
-			-- AlwaysOnTop draws through walls but forces an extra render pass on
-			-- mobile; Boost Performance falls back to the depth-respecting mode.
-			hl.DepthMode = TSG_LowGraphics() and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
 			hl.Adornee = invisibleFlyVars.playerClone
 			hl.Enabled = true
 			hl.Parent = workspace
 			invisibleFlyVars.highlight = hl
-
-			-- Freeze the clone's humanoid. It is only a puppet that we position by
-			-- hand, but with the humanoid still running it kept re-balancing the
-			-- RootJoint against the anchored root (constantly re-solving HipHeight),
-			-- which is what made the character bob up and down. PlatformStand stops
-			-- the humanoid from driving the rig at all, so the torso/limbs stay rigid
-			-- on the anchored root. (Do NOT anchor the other parts: moving the root
-			-- would then leave the body behind.)
-			local cloneHum = invisibleFlyVars.playerClone:FindFirstChildOfClass("Humanoid")
-			if cloneHum then
-				pcall(function()
-					cloneHum.PlatformStand = true
-					cloneHum:ChangeState(Enum.HumanoidStateType.Physics)
-				end)
-			end
 
 			while invisibleFlyVars.invisiblefly do
 				RunService.Heartbeat:Wait()
@@ -18633,10 +18390,9 @@ local function onInvisibleFlyToggle(state)
 				local hum = getHumanoid()
 
 				if not (root and hum and invisibleFlyVars.playerClone) then
-					break
+					return
 				end
 
-				invisibleFlyVars.didFly = true
 				workspace.CurrentCamera.CameraSubject = invisibleFlyVars.playerClone:FindFirstChild("Humanoid") or hum
 				hum:ChangeState("Climbing")
 				LocalPlayer.Character:PivotTo(invisibleFlyVars.playerClone:GetPivot() + Vector3.new(0, 500, 0))
@@ -18670,8 +18426,6 @@ local function onInvisibleFlyToggle(state)
 				end
 			end
 
-			-- Land the body back where the clone was, then clear it, so turning the
-			-- toggle off can never leave you floating up in the air.
 			workspace.CurrentCamera.CameraSubject = getHumanoid()
 
 			if invisibleFlyVars.highlight then
@@ -18680,20 +18434,26 @@ local function onInvisibleFlyToggle(state)
 			end
 
 			if invisibleFlyVars.playerClone then
-				local character = LocalPlayer.Character
-				if invisibleFlyVars.didFly and character and character:FindFirstChild("HumanoidRootPart") then
-					character:PivotTo(invisibleFlyVars.playerClone:GetPivot())
-				end
+				LocalPlayer.Character:PivotTo(invisibleFlyVars.playerClone:GetPivot())
 				invisibleFlyVars.playerClone:Destroy()
 				invisibleFlyVars.playerClone = nil
 			end
-			invisibleFlyVars.didFly = false
 		end)
 	else
-		-- The fly loop above lands the body and removes the clone the moment it
-		-- notices the toggle is off, so there is nothing to do here. (Moving the
-		-- body down 500 here as well would double-apply the offset.)
-		invisibleFlyVars.wasInvisibleFlyEnabled = false
+		if invisibleFlyVars.wasInvisibleFlyEnabled then
+			local root = getRootPart()
+			if root then
+				local currentCFrame = root.CFrame
+				local newCFrame = CFrame.new(currentCFrame.Position.X, currentCFrame.Position.Y - 500, currentCFrame.Position.Z)
+				LocalPlayer.Character:PivotTo(newCFrame)
+			end
+			invisibleFlyVars.wasInvisibleFlyEnabled = false
+
+			if invisibleFlyVars.highlight then
+				invisibleFlyVars.highlight:Destroy()
+				invisibleFlyVars.highlight = nil
+			end
+		end
 	end
 end
 
