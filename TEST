@@ -9390,6 +9390,14 @@ Toggles.Camlock:OnChanged(function()
 											otherPos.Z + pushDir.Z * minOutlineStuds
 										)
 
+										-- Actually move the character back out to the outline
+										-- distance. Cancelling velocity alone let fast approaches
+										-- and jumps-on-heads (where the horizontal distance is
+										-- near zero) slip straight inside it, so the corrected
+										-- position has to be written back to enforce the minimum
+										-- as a hard floor.
+										root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+
 										pcall(function()
 											local vel = root.AssemblyLinearVelocity or root.Velocity
 											if vel then
