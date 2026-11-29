@@ -3368,7 +3368,7 @@ Xeno_PlayHitEffect = function(hitArgs)
 		-- letting them pile up (which is what heated phones up during fights).
 		TSG_HitFXActive = TSG_HitFXActive or {}
 		table.insert(TSG_HitFXActive, fxFolder)
-		while #TSG_HitFXActive > 10 do
+		while #TSG_HitFXActive > 6 do
 			local oldest = table.remove(TSG_HitFXActive, 1)
 			if oldest and oldest.Parent then oldest:Destroy() end
 		end
@@ -3601,15 +3601,14 @@ Xeno_PlayHitEffect = function(hitArgs)
 			})
 		end
 
-		-- Boost Performance drops the dynamic lights each effect adds: several lit
-		-- up at once is one of the bigger per-hit GPU costs on a phone.
-		if TSG_LowGraphics and TSG_LowGraphics() then
-			for _, obj in ipairs(fxFolder:GetDescendants()) do
-				if obj:IsA("PointLight") then obj:Destroy() end
-			end
-			for _, obj in ipairs(extras) do
-				if obj:IsA("PointLight") then obj:Destroy() end
-			end
+		-- Dynamic lights are the single biggest per-hit GPU cost on a phone, so
+		-- each effect's PointLights are always dropped now instead of only under
+		-- Boost Performance. The particles themselves are kept.
+		for _, obj in ipairs(fxFolder:GetDescendants()) do
+			if obj:IsA("PointLight") then obj:Destroy() end
+		end
+		for _, obj in ipairs(extras) do
+			if obj:IsA("PointLight") then obj:Destroy() end
 		end
 
 		-- Stop emitting after the window, then let the particles fade out.
@@ -6282,8 +6281,14 @@ local BossDamageEvent = resolvePath(ReplicatedStorage, "remoteInterface", "chara
 -- Called as handler(previous, ...). Global on purpose: the main chunk is at
 -- Luau's 200-local register limit.
 function TSG_BossHitNamecall(previous, ...)
-	local self = ...
 	local method = getnamecallmethod()
+	-- Fast bail: this wrapper runs on every method call the game makes, so
+	-- anything that is not a remote call is forwarded straight away.
+	if method ~= "FireServer" and method ~= "InvokeServer" then
+		return previous(...)
+	end
+
+	local self = ...
 
 	if method == "FireServer" and BossDamageEvent and rawequal(self, BossDamageEvent) then
 		if Toggles.NoBossDamage and Toggles.NoBossDamage.Value then
@@ -6291,26 +6296,29 @@ function TSG_BossHitNamecall(previous, ...)
 		end
 	end
 
-	if (method == "FireServer" or method == "InvokeServer") then
-		local isMeleeHit = rawequal(self, TSG.MeleePlayerRemote)
-			or rawequal(self, TSG.MeleeAI)
-			or rawequal(self, TSG.MeleeAnimalRemote)
-		if isMeleeHit then
-			local hitArgs = table.pack(select(2, ...))
-			task.defer(function()
-				pcall(function()
-					if Xeno_PlayHitSound then
-						Xeno_PlayHitSound()
-					end
-					if Xeno_PlayHitEffect then
-						Xeno_PlayHitEffect(hitArgs)
-					end
-				end)
-			end)
-		end
+	local isMeleeHit = rawequal(self, TSG.MeleePlayerRemote)
+		or rawequal(self, TSG.MeleeAI)
+		or rawequal(self, TSG.MeleeAnimalRemote)
+	if isMeleeHit then
+		-- The feedback runs on its own thread so the hit itself is never held
+		-- up. The handler is a named function rather than a fresh closure so a
+		-- fast weapon does not allocate a new closure on every single hit.
+		task.defer(TSG_DeferredHitFeedback, table.pack(select(2, ...)))
 	end
 
 	return previous(...)
+end
+
+-- Deferred hit feedback body (see above).
+function TSG_DeferredHitFeedback(hitArgs)
+	pcall(function()
+		if Xeno_PlayHitSound then
+			Xeno_PlayHitSound()
+		end
+		if Xeno_PlayHitEffect then
+			Xeno_PlayHitEffect(hitArgs)
+		end
+	end)
 end
 
 -- True while the hit sound or hit effect would actually do something, so the
@@ -9231,6 +9239,56 @@ Toggles.Camlock:OnChanged(function()
 			return camlockWaterCache
 		end
 
+		-- These three helpers used to be re-created inside the RenderStepped
+		-- callback, so three fresh closures were allocated on every single
+		-- frame. They only ever read the current options, so they are built
+		-- once here instead.
+		local function camlockIsSameTeamOnly(p)
+			if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then
+				return true
+			end
+			if LocalPlayer.TeamColor and p.TeamColor and LocalPlayer.TeamColor == p.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then
+				return true
+			end
+			return false
+		end
+
+		local function camlockIsExcludedTeam(p)
+			if not (Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value) then return false end
+			if not p or not p.Team then return false end
+			local teamName = p.Team.Name
+			if not teamName then return false end
+			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value
+			if typeof(excludedTeams) == "table" then
+				for name, selected in pairs(excludedTeams) do
+					if selected == true and name == teamName then
+						return true
+					end
+				end
+			end
+			return false
+		end
+
+		local function camlockTargetValid(p)
+			if not p or p == LocalPlayer then return false end
+			if isCamlockBlacklisted(p) then return false end
+			local c = p.Character
+			if not c then return false end
+			-- Ignoring teammates is built in for Camlock (no checkbox).
+			if camlockIsSameTeamOnly(p) then return false end
+			if camlockIsExcludedTeam(p) then return false end
+			local targetSetting = Options.CamlockTarget and Options.CamlockTarget.Value or "All"
+			if targetSetting ~= "All" and p.Name ~= targetSetting then return false end
+			local otherRoot = c:FindFirstChild("HumanoidRootPart")
+			local otherHum = c:FindFirstChildOfClass("Humanoid")
+			if not (otherRoot and otherHum and otherHum.Health > 0) then return false end
+			return true, otherRoot
+		end
+
+		-- The outline push scans every player, so it is throttled instead of
+		-- running on all 60 frames a second.
+		local camlockOutlineNext = 0
+
 		track("Camlock", RunService.RenderStepped:Connect(function(dt)
 			if not isAlive() then return end
 			local root = getRootPart()
@@ -9264,51 +9322,7 @@ Toggles.Camlock:OnChanged(function()
 
 			local maxDist = Options.CamlockStuds and Options.CamlockStuds.Value or 20
 			local myPos = root.Position
-			local targetSetting = Options.CamlockTarget and Options.CamlockTarget.Value or "All"
 			local camlockPriority = (Options.CamlockPriority and Options.CamlockPriority.Value) or "Normal"
-			-- Ignoring teammates is built in for Camlock (no checkbox).
-			local ignoreTeam = true
-			local ignoreAlly = Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value
-			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value or {}
-
-			local function isExcludedTeam(p)
-				if not ignoreAlly then return false end
-				if not p or not p.Team then return false end
-				local teamName = p.Team.Name
-				if not teamName then return false end
-				if typeof(excludedTeams) == "table" then
-					for name, selected in pairs(excludedTeams) do
-						if selected == true and name == teamName then
-							return true
-						end
-					end
-				end
-				return false
-			end
-
-			local function isSameTeamOnly(p)
-				if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then
-					return true
-				end
-				if LocalPlayer.TeamColor and p.TeamColor and LocalPlayer.TeamColor == p.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then
-					return true
-				end
-				return false
-			end
-
-			local function camlockTargetValid(p)
-				if not p or p == LocalPlayer then return false end
-				if isCamlockBlacklisted(p) then return false end
-				local c = p.Character
-				if not c then return false end
-				if ignoreTeam and isSameTeamOnly(p) then return false end
-				if isExcludedTeam(p) then return false end
-				if targetSetting ~= "All" and p.Name ~= targetSetting then return false end
-				local otherRoot = c:FindFirstChild("HumanoidRootPart")
-				local otherHum = c:FindFirstChildOfClass("Humanoid")
-				if not (otherRoot and otherHum and otherHum.Health > 0) then return false end
-				return true, otherRoot
-			end
 
 			-- Drop a cached target that died, left, or walked out of range.
 			if camlockTarget then
@@ -9366,11 +9380,16 @@ Toggles.Camlock:OnChanged(function()
 			local outlineActive = (Toggles.Outline and Toggles.Outline.Value) or (Toggles.Cutline and Toggles.Cutline.Value)
 			local minOutlineStuds = (Options.OutlineStuds and Options.OutlineStuds.Value) or (Options.CutlineStuds and Options.CutlineStuds.Value) or 7
 
-			if outlineActive and not inWater then
+			-- This scan touches every player, so it is throttled to ~12 times a
+			-- second instead of on all 60 frames; the correction is a velocity
+			-- clamp, so the lower rate is not noticeable.
+			local camlockOutlineNow = os.clock()
+			if outlineActive and not inWater and camlockOutlineNow >= camlockOutlineNext then
+				camlockOutlineNext = camlockOutlineNow + 0.08
 				local outlineTargetSetting = (Options.OutlineTarget and Options.OutlineTarget.Value) or "All"
 				for _, otherPlayer in ipairs(camlockPlayers) do
 					if otherPlayer ~= LocalPlayer and otherPlayer.Character then
-						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) then
+						if not camlockIsSameTeamOnly(otherPlayer) and not camlockIsExcludedTeam(otherPlayer) then
 							local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
 							local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if otherRoot and otherHum and otherHum.Health > 0 then
@@ -9772,7 +9791,7 @@ local function applySpearSwordSlot(slot)
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
-			Options.OutlineStuds:SetValue(1)
+			Options.OutlineStuds:SetValue(3)
 		end
 	end
 end
