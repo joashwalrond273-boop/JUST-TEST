@@ -6881,13 +6881,6 @@ CombatCamlockConfig:AddDropdown("CamlockAimPart", {
 	Default = "Head",
 })
 
--- Pin Down: holds the camera directly behind the character's back so the body
--- stays pinned on the screen. Off restores the plain aim-at-the-target lock.
-CombatCamlockConfig:AddCheckbox("PinDown", {
-	Text = "Pin Down",
-	Default = true,
-})
-
 CombatCamlockConfig:AddDropdown("CamlockPriority", {
 	Text = "Target Priority",
 	Values = {"Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair"},
@@ -7694,14 +7687,6 @@ updatePVPModulesVisibility = function()
 		Options.CamlockAimPart.Visible = showAimPart
 		if Options.CamlockAimPart.Holder then
 			Options.CamlockAimPart.Holder.Visible = showAimPart
-		end
-	end
-	if Toggles.PinDown then
-		if Toggles.PinDown.Visible ~= nil then
-			Toggles.PinDown.Visible = showAimPart
-		end
-		if Toggles.PinDown.Holder then
-			Toggles.PinDown.Holder.Visible = showAimPart
 		end
 	end
 	if Toggles.CamlockSlotSystem then
@@ -9585,83 +9570,78 @@ Toggles.Camlock:OnChanged(function()
 								-- same on every FPS instead of snapping on high frame rates.
 								local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * dt)
 
-								if Toggles.PinDown and Toggles.PinDown.Value then
-									-- Pin Down: the camera is rebuilt rigidly behind the
-									-- character's back every frame and turned to face the
-									-- target, so the body stays pinned in the middle of the
-									-- screen no matter how far either of you moves.
-									--
-									-- Everything that feeds the camera is deliberately kept
-									-- steady so the view does not shake:
-									--   * the target position is filtered, because a remote
-									--     player's position jitters as it replicates,
-									--   * the distance/height are locked in when the lock
-									--     engages (sampling them every frame made the camera
-									--     bob as the character moved),
-									--   * only the yaw is smoothed; the pitch follows the
-									--     player's own mouse/touch input so the screen can
-									--     still be pulled down and up.
+								-- Back view (always on): the camera orbits around
+								-- the character and looks along the character->target
+								-- line, so the body stays pinned in the middle of the
+								-- screen no matter how far either of you moves.
+								--
+								-- Everything that feeds the camera is deliberately kept
+								-- steady so the view does not shake:
+								--   * the target position is filtered, because a remote
+								--     player's position jitters as it replicates,
+								--   * the distance is locked in when the lock engages
+								--     (sampling it every frame made the camera bob as
+								--     the character moved),
+								--   * only the yaw is smoothed; the pitch is the
+								--     player's own and also swings the camera up and
+								--     over the head, like a normal third-person camera.
 
-									-- Filtered target position (removes network jitter).
-									local aimAlpha = 1 - math.exp(-10 * dt)
-									camlockPinAim = camlockPinAim and (camlockPinAim + (aimPos - camlockPinAim) * aimAlpha) or aimPos
-									local aim = camlockPinAim
+								-- Filtered target position (removes network jitter).
+								local aimAlpha = 1 - math.exp(-10 * dt)
+								camlockPinAim = camlockPinAim and (camlockPinAim + (aimPos - camlockPinAim) * aimAlpha) or aimPos
+								local aim = camlockPinAim
 
-									-- Horizontal direction from the character to the target.
-									-- Aiming along this (instead of the body's own facing)
-									-- is what keeps the enemy in frame as it circles you.
-									local dirX, dirZ = aim.X - root.Position.X, aim.Z - root.Position.Z
-									local dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
-									if dirLen < 0.0001 then
-										local camLook = camera.CFrame.LookVector
-										dirX, dirZ = -camLook.X, -camLook.Z
-										dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
-										if dirLen < 0.0001 then dirX, dirZ, dirLen = 0, -1, 1 end
-									end
-									dirX, dirZ = dirX / dirLen, dirZ / dirLen
-
-									-- Yaw that makes the camera look along (dirX, dirZ).
-									local desiredYaw = math.atan2(-dirX, -dirZ)
-
-									if camlockPinYaw == nil then
-										-- Engaging the lock: start from where the camera is
-										-- now and freeze the current zoom, so the view stays
-										-- put instead of snapping or bobbing.
-										camlockPinYaw = desiredYaw
-										local camLook = camera.CFrame.LookVector
-										camlockPinPitch = math.asin(math.clamp(camLook.Y, -0.99, 0.99))
-										local offset = camera.CFrame.Position - root.Position
-										local rawDist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
-										camlockPinDist = math.max(rawDist, 6)
-										camlockPinHeight = math.clamp(offset.Y, -3, 8)
-									end
-
-									-- Up/down pull from the player's own look input. The
-									-- camera is fully scripted here, so the pitch has to be
-									-- accumulated by hand instead of read back from the
-									-- camera (reading it back froze the screen in place).
-									local mouseDelta = UserInputService:GetMouseDelta()
-									camlockPinPitch = math.clamp(camlockPinPitch - mouseDelta.Y * 0.0040, math.rad(-80), math.rad(80))
-
-									-- Shortest way round so the camera never spins the long
-									-- way when the target crosses behind it.
-									local yawDelta = ((desiredYaw - camlockPinYaw + math.pi) % (2 * math.pi)) - math.pi
-									camlockPinYaw = camlockPinYaw + yawDelta * lerpFactor
-
-									local dist = camlockPinDist
-									local height = camlockPinHeight
-									local cosP = math.cos(camlockPinPitch)
-									local sinP = math.sin(camlockPinPitch)
-									local lookDir = Vector3.new(-math.sin(camlockPinYaw) * cosP, sinP, -math.cos(camlockPinYaw) * cosP)
-									-- Rigid position: rebuilt from the live root position
-									-- every frame with no positional lerp, so the body can
-									-- never slide to the edge of the screen.
-									local camPos = root.Position + Vector3.new(math.sin(camlockPinYaw) * dist, height, math.cos(camlockPinYaw) * dist)
-									camera.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
-								else
-									-- Not pinned: the plain aim-at-the-target camera lock.
-									camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), lerpFactor)
+								-- Horizontal direction from the character to the target.
+								-- Aiming along this (instead of the body's own facing)
+								-- is what keeps the enemy in frame as it circles you.
+								local dirX, dirZ = aim.X - root.Position.X, aim.Z - root.Position.Z
+								local dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
+								if dirLen < 0.0001 then
+									local camLook = camera.CFrame.LookVector
+									dirX, dirZ = -camLook.X, -camLook.Z
+									dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
+									if dirLen < 0.0001 then dirX, dirZ, dirLen = 0, -1, 1 end
 								end
+								dirX, dirZ = dirX / dirLen, dirZ / dirLen
+
+								-- Yaw that makes the camera look along (dirX, dirZ).
+								local desiredYaw = math.atan2(-dirX, -dirZ)
+
+								if camlockPinYaw == nil then
+									-- Engaging the lock: start from where the camera is
+									-- now and freeze the current zoom, so the view stays
+									-- put instead of snapping or bobbing.
+									camlockPinYaw = desiredYaw
+									local camLook = camera.CFrame.LookVector
+									camlockPinPitch = math.asin(math.clamp(camLook.Y, -0.99, 0.99))
+									local offset = camera.CFrame.Position - root.Position
+									local rawDist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
+									camlockPinDist = math.max(rawDist, 6)
+									camlockPinHeight = math.clamp(offset.Y, 1, 3)
+								end
+
+								-- Up/down pull from the player's own look input. The
+								-- camera is fully scripted here, so the pitch has to be
+								-- accumulated by hand instead of read back from the
+								-- camera (reading it back froze the screen in place).
+								local mouseDelta = UserInputService:GetMouseDelta()
+								camlockPinPitch = math.clamp(camlockPinPitch - mouseDelta.Y * 0.0040, math.rad(-80), math.rad(80))
+
+								-- Shortest way round so the camera never spins the long
+								-- way when the target crosses behind it.
+								local yawDelta = ((desiredYaw - camlockPinYaw + math.pi) % (2 * math.pi)) - math.pi
+								camlockPinYaw = camlockPinYaw + yawDelta * lerpFactor
+
+								-- Orbit the pivot at the character's head. The camera
+								-- sits opposite the look direction, so pitching down
+								-- lifts it up and over the head and you see the top of
+								-- the character's head, exactly like a normal camera.
+								local cosP = math.cos(camlockPinPitch)
+								local sinP = math.sin(camlockPinPitch)
+								local lookDir = Vector3.new(-math.sin(camlockPinYaw) * cosP, sinP, -math.cos(camlockPinYaw) * cosP)
+								local pivot = root.Position + Vector3.new(0, camlockPinHeight, 0)
+								local camPos = pivot - lookDir * camlockPinDist
+								camera.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
 							end
 						end
 					end
