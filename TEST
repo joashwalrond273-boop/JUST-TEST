@@ -9212,15 +9212,14 @@ Toggles.Camlock:OnChanged(function()
 		local camlockTarget = nil
 		local camlockNextPick = 0
 
-		-- Pin Down keeps the camera angles as plain numbers and smooths only
-		-- those. The camera position itself is rebuilt rigidly from the live
-		-- character position every frame, so the body can never lag behind the
-		-- camera and slide off the screen. The distance/height are locked in
-		-- when the lock engages and the target position is filtered, which is
-		-- what keeps the whole view steady instead of shaky.
+		-- The back-lock keeps the camera angles as plain numbers and smooths
+		-- only those. The camera position itself is rebuilt rigidly from the
+		-- live character position every frame, so the body can never lag
+		-- behind the camera and slide off the screen. The distance is locked
+		-- in when the lock engages, which is what keeps the view steady
+		-- instead of shaky.
 		local camlockPinYaw = nil
 		local camlockPinPitch = nil
-		local camlockPinAim = nil
 		local camlockPinDist = nil
 		local camlockPinHeight = nil
 
@@ -9570,15 +9569,16 @@ Toggles.Camlock:OnChanged(function()
 								-- same on every FPS instead of snapping on high frame rates.
 								local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * dt)
 
-								-- Back view (always on): the camera orbits around
-								-- the character and looks along the character->target
-								-- line, so the body stays pinned in the middle of the
-								-- screen no matter how far either of you moves.
+								-- Back view (always on): the camera sits rigidly
+								-- behind the character's back and looks the same way
+								-- the character faces, so the body stays pinned in the
+								-- middle of the screen no matter how far either of you
+								-- moves. The body already turns to face the target, so
+								-- the enemy stays in front of you without the camera
+								-- swinging around on its own.
 								--
 								-- Everything that feeds the camera is deliberately kept
 								-- steady so the view does not shake:
-								--   * the target position is filtered, because a remote
-								--     player's position jitters as it replicates,
 								--   * the distance is locked in when the lock engages
 								--     (sampling it every frame made the camera bob as
 								--     the character moved),
@@ -9586,19 +9586,13 @@ Toggles.Camlock:OnChanged(function()
 								--     player's own and also swings the camera up and
 								--     over the head, like a normal third-person camera.
 
-								-- Filtered target position (removes network jitter).
-								local aimAlpha = 1 - math.exp(-10 * dt)
-								camlockPinAim = camlockPinAim and (camlockPinAim + (aimPos - camlockPinAim) * aimAlpha) or aimPos
-								local aim = camlockPinAim
-
-								-- Horizontal direction from the character to the target.
-								-- Aiming along this (instead of the body's own facing)
-								-- is what keeps the enemy in frame as it circles you.
-								local dirX, dirZ = aim.X - root.Position.X, aim.Z - root.Position.Z
+								-- Horizontal direction the character is facing.
+								local look = root.CFrame.LookVector
+								local dirX, dirZ = look.X, look.Z
 								local dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
 								if dirLen < 0.0001 then
 									local camLook = camera.CFrame.LookVector
-									dirX, dirZ = -camLook.X, -camLook.Z
+									dirX, dirZ = camLook.X, camLook.Z
 									dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
 									if dirLen < 0.0001 then dirX, dirZ, dirLen = 0, -1, 1 end
 								end
@@ -9659,7 +9653,7 @@ Toggles.Camlock:OnChanged(function()
 				-- from wherever the camera is then, instead of swinging from the
 				-- last fight's direction.
 				camlockPinYaw, camlockPinPitch = nil, nil
-				camlockPinAim, camlockPinDist, camlockPinHeight = nil, nil, nil
+				camlockPinDist, camlockPinHeight = nil, nil
 				-- In water the shiftlock is kept even with no target: the mouse stays
 				-- locked to the centre, while the body is left completely free.
 				UserInputService.MouseBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
