@@ -5897,11 +5897,6 @@ MainLeft:AddCheckbox("WalkOnWater", {
 	Default = false,
 })
 
-MainLeft:AddCheckbox("Noclip", {
-	Text = "Noclip",
-	Default = false,
-})
-
 MainLeft:AddCheckbox("FastPickup", {
 	Text = "Auto Pickup",
 	Default = false,
@@ -10123,6 +10118,18 @@ Toggles.Camlock:OnChanged(function()
 								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
 								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
+								-- Pivot the camera on OUR character, not the target. Rotating the
+								-- camera in place to face the target pulled the character off the
+								-- camera's centre ray, which is what slid the body off to the side
+								-- of the screen mid-fight. The camera is kept at its current
+								-- distance from our character so the body stays pinned to the
+								-- middle of the screen instead.
+								local myCharacter = LocalPlayer.Character
+								local pivot = (myCharacter and (myCharacter:FindFirstChild(aimPartName) or myCharacter:FindFirstChild("Head") or myCharacter:FindFirstChild("HumanoidRootPart"))) or root
+								local pivotPos = pivot.Position
+								local camDist = (camera.CFrame.Position - pivotPos).Magnitude
+								if camDist < 0.5 then camDist = 0.5 end
+
 								-- In water the lock is a pure aimbot: the camera follows the
 								-- target on both axes, so Free Pitch is ignored there.
 								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater then
@@ -10133,18 +10140,28 @@ Toggles.Camlock:OnChanged(function()
 									local curYaw = math.atan2(-look.X, -look.Z)
 									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
 
-									local toTarget = aimPos - curCF.Position
+									local toTarget = aimPos - pivotPos
 									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
 									if flatDir.Magnitude > 0.001 then
 										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
 										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
 										local newYaw = curYaw + (yawDelta * lerpFactor)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
+										-- Rebuild the look vector at the new yaw and place the
+										-- camera the same distance behind our character along it,
+										-- so the character stays on the centre of the screen.
+										local newLook = Vector3.new(-math.sin(newYaw) * math.cos(curPitch), math.sin(curPitch), -math.cos(newYaw) * math.cos(curPitch))
+										camera.CFrame = CFrame.new(pivotPos - newLook * camDist, pivotPos + newLook * camDist)
 									end
 								else
-									-- Default lock: the camera fully follows the target (pitch included)
-									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
-									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+									-- Default lock: look straight through our character at the
+									-- target, so the character sits on the camera's centre ray
+									-- and cannot drift off the middle of the screen.
+									local toTarget = aimPos - pivotPos
+									if toTarget.Magnitude > 0.001 then
+										local dir = toTarget.Unit
+										local desiredCF = CFrame.new(pivotPos - dir * camDist, aimPos)
+										camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+									end
 								end
 							end
 						end
@@ -11938,67 +11955,6 @@ do
 					waterPlatform.CFrame = CFrame.new(pos.X, waterHeight + 0.5, pos.Z)
 				else
 					waterPlatform.Position = Vector3.new(0, -500, 0)
-				end
-			end
-		end))
-	end)
-end
-
--- Noclip (ported from the old uriel script): clears CanCollide on the character
--- so you can walk through walls. The character's parts are cached and the pass
--- only touches those parts instead of running GetDescendants() on the whole
--- character every physics step, which is what made the old version heat up a
--- phone. Respawns rebuild the cache automatically.
-do
-	local noclipParts = {}
-	local noclipCharacter = nil
-	local noclipAddedConn = nil
-
-	local function setNoclipCharacter(character)
-		if noclipAddedConn then
-			noclipAddedConn:Disconnect()
-			noclipAddedConn = nil
-		end
-		table.clear(noclipParts)
-		noclipCharacter = character
-		if not character then return end
-		for _, descendant in ipairs(character:GetDescendants()) do
-			if descendant:IsA("BasePart") then
-				noclipParts[descendant] = true
-			end
-		end
-		noclipAddedConn = character.DescendantAdded:Connect(function(descendant)
-			if descendant:IsA("BasePart") then
-				noclipParts[descendant] = true
-			end
-		end)
-	end
-
-	Toggles.Noclip:OnChanged(function()
-		disconnect("Noclip")
-
-		-- Put collision back on everything that was cleared.
-		for part in pairs(noclipParts) do
-			if part.Parent then
-				part.CanCollide = true
-			end
-		end
-		setNoclipCharacter(nil)
-
-		if not Toggles.Noclip.Value then return end
-
-		track("Noclip", RunService.Stepped:Connect(function()
-			local character = getCharacter()
-			if character ~= noclipCharacter then
-				setNoclipCharacter(character)
-			end
-			for part in pairs(noclipParts) do
-				if part.Parent then
-					if part.CanCollide then
-						part.CanCollide = false
-					end
-				else
-					noclipParts[part] = nil
 				end
 			end
 		end))
