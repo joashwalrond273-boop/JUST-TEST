@@ -9625,7 +9625,15 @@ Toggles.Camlock:OnChanged(function()
 								-- accumulated by hand instead of read back from the
 								-- camera (reading it back froze the screen in place).
 								local mouseDelta = UserInputService:GetMouseDelta()
-								camlockPinPitch = math.clamp(camlockPinPitch - mouseDelta.Y * 0.0040, math.rad(-80), math.rad(80))
+								camlockPinPitch = math.clamp(camlockPinPitch - mouseDelta.Y * 0.0060, math.rad(-80), math.rad(80))
+
+								-- Zoom in/out with the scroll wheel. The default camera's
+								-- zoom is overridden by the lock, so the wheel has to be
+								-- applied to the orbit distance by hand.
+								local wheel = UserInputService:GetMouseWheel()
+								if wheel ~= 0 then
+									camlockPinDist = math.clamp(camlockPinDist - wheel * 2, 4, 40)
+								end
 
 								-- Shortest way round so the camera never spins the long
 								-- way when the target crosses behind it.
