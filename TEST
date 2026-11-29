@@ -9521,40 +9521,39 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- Lock the camera directly behind the body and look the way the
-					-- body already faces. The body turn is smoothed, so following the
-					-- body (instead of the raw target position) keeps the back to the
-					-- screen the whole time rather than swinging round to show the
-					-- sides mid-turn. Rotation FOV (CamlockFreePitch) keeps that
-					-- horizontal lock and only lets the player pitch the view up and
-					-- down -- no left/right look.
+					-- True Camera Interpolation (Smooth Lerp)
 					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
 						local camera = workspace.CurrentCamera
 						if camera then
-							local pivotPos = root.Position
-							-- Reuse only the horizontal distance. The view is kept level,
-							-- so including the camera's height would make the distance
-							-- creep outwards every frame as the game adds it back.
-							local camOffset = camera.CFrame.Position - pivotPos
-							local camDist = Vector3.new(camOffset.X, 0, camOffset.Z).Magnitude
-							if camDist < 0.5 then camDist = 0.5 end
+							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
+							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+							if aimPart then
+								local aimPos = aimPart.Position
+								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-							local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-							if flatLook.Magnitude > 0.001 then
-								flatLook = flatLook.Unit
-							else
-								flatLook = Vector3.new(0, 0, -1)
+								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value then
+									-- Allow Look Down: interpolate only the yaw (horizontal aim) toward
+									-- the target so the player keeps full vertical (pitch) control
+									local curCF = camera.CFrame
+									local look = curCF.LookVector
+									local curYaw = math.atan2(-look.X, -look.Z)
+									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
+
+									local toTarget = aimPos - curCF.Position
+									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+									if flatDir.Magnitude > 0.001 then
+										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
+										local newYaw = curYaw + (yawDelta * lerpFactor)
+										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
+									end
+								else
+									-- Default lock: the camera fully follows the target (pitch included)
+									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
+									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+								end
 							end
-
-							if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value then
-								-- Yaw stays pinned to the body, but the camera's own
-								-- pitch is carried over so the mouse can only tilt the
-								-- view up/down. The mouse X is ignored, so no sideways look.
-								local pitch = math.clamp(math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1)), math.rad(-85), math.rad(85))
-								flatLook = flatLook * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
-							end
-
-							camera.CFrame = CFrame.new(pivotPos - flatLook * camDist, pivotPos + flatLook * camDist)
 						end
 					end
 				end
