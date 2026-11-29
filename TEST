@@ -9520,10 +9520,14 @@ Toggles.Camlock:OnChanged(function()
 					-- is ticked, or in water where the body can't be turned to aim.
 					-- Up/down stays free on land; in water it also tracks up/down.
 					local camera = workspace.CurrentCamera
+					-- The camera is anchored to the local character's head, so the body
+					-- always sits in the middle of the screen (shiftlock) instead of the
+					-- camera turning in place and letting the character slide off.
+					local camHead = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")) or root
 					if camera and (inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value)) then
 						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
 						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-						if aimPart then
+						if aimPart and camHead then
 							local aimPos = aimPart.Position
 							-- Aim Prediction is built in (2) and Vertical Offset is 0,
 							-- so neither is exposed as a slider anymore.
@@ -9543,7 +9547,14 @@ Toggles.Camlock:OnChanged(function()
 									local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
 									pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
 								end
-								camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(pitch, targetYaw, 0)
+								local orient = CFrame.fromOrientation(pitch, targetYaw, 0)
+								-- Put the head on the camera's look ray so it stays pinned to
+								-- the centre of the screen while the enemy is tracked.
+								local headPos = camHead.Position
+								local camDist = (headPos - curCF.Position).Magnitude
+								if camDist < 4 then camDist = 4 end
+								if camDist > 30 then camDist = 30 end
+								camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
 							end
 						end
 					end
