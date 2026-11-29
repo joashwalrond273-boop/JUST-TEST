@@ -7466,6 +7466,13 @@ CombatCamlock:AddDropdown("CamlockIgnoreTeams", {
 	Multi = true,
 })
 
+-- Skips everyone in your kingdom and in any allied kingdom. The allied list is
+-- read straight from ReplicatedStorage.kingdoms (see TSG_IsKingdomAlly below).
+CombatCamlock:AddCheckbox("CamlockKingdomAlly", {
+	Text = "Ignore Kingdom Allies",
+	Default = false,
+})
+
 CombatCamlock:AddDropdown("CamlockTarget", {
 	Text = "Target Player",
 	Values = {"All"},
@@ -8423,6 +8430,14 @@ updatePVPModulesVisibility = function()
 		Options.CamlockIgnoreTeams.Visible = isIgnoreAlly
 		if Options.CamlockIgnoreTeams.Holder then
 			Options.CamlockIgnoreTeams.Holder.Visible = isIgnoreAlly
+		end
+	end
+	if Toggles.CamlockKingdomAlly then
+		if Toggles.CamlockKingdomAlly.Visible ~= nil then
+			Toggles.CamlockKingdomAlly.Visible = true
+		end
+		if Toggles.CamlockKingdomAlly.Holder then
+			Toggles.CamlockKingdomAlly.Holder.Visible = true
 		end
 	end
 	if Toggles.Outline then
@@ -9867,6 +9882,158 @@ function isCamlockListActive()
 	return next(list) ~= nil
 end
 
+-- ==========================================
+-- Kingdom allies. ReplicatedStorage.kingdoms holds one entry per kingdom:
+--   kingdoms[<name>].members       -> folder of the players in that kingdom
+--   kingdoms[<name>].relationships -> folder of the other kingdoms, each child
+--                                     carrying the status ("Ally", "Enemy",
+--                                     "Neutral", ...) as its value or in an
+--                                     attribute.
+-- While "Ignore Kingdom Allies" is on, the camlock skips everyone in your own
+-- kingdom as well as anyone in an allied one. The tree is cached and refreshed
+-- a few seconds at a time so the per-frame target loop never walks it.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+
+TSG_KingdomAllyNames = {}
+TSG_KingdomAllyIds = {}
+TSG_KingdomAllyNext = 0
+
+function TSG_KingdomStatusIsAlly(value)
+	if type(value) ~= "string" or value == "" then return false end
+	local text = string.lower(value)
+	return string.find(text, "ally", 1, true) ~= nil or string.find(text, "alliance", 1, true) ~= nil
+end
+
+function TSG_KingdomChildValue(child)
+	local ok, value = pcall(function() return child.Value end)
+	if ok then return value end
+	return nil
+end
+
+-- True when a relationships child marks the other kingdom as an ally.
+function TSG_KingdomChildIsAlly(child)
+	for _, attr in ipairs({"Status", "status", "Relationship", "relationship", "Relation", "relation", "Type", "type"}) do
+		local value = child:GetAttribute(attr)
+		if type(value) == "string" and value ~= "" then
+			return TSG_KingdomStatusIsAlly(value)
+		end
+	end
+	local value = TSG_KingdomChildValue(child)
+	if type(value) == "string" and value ~= "" then
+		return TSG_KingdomStatusIsAlly(value) or TSG_KingdomStatusIsAlly(child.Name)
+	end
+	return TSG_KingdomStatusIsAlly(child.Name)
+end
+
+-- Name of the other kingdom a relationships child points at.
+function TSG_KingdomRelationshipName(child)
+	local value = TSG_KingdomChildValue(child)
+	if typeof(value) == "Instance" then return value.Name end
+	if TSG_KingdomStatusIsAlly(child.Name) and type(value) == "string" and value ~= "" then
+		return value
+	end
+	return child.Name
+end
+
+function TSG_RefreshKingdomAllies(force)
+	local now = os.clock()
+	if not force and now < TSG_KingdomAllyNext then return end
+	TSG_KingdomAllyNext = now + 3
+
+	local names, ids = {}, {}
+	pcall(function()
+		local kingdoms = ReplicatedStorage:FindFirstChild("kingdoms")
+		if not kingdoms then return end
+
+		-- Which kingdom are we in?
+		local myKingdom
+		if TSG.ClientData and TSG.ClientData.getKingdom then
+			local k = TSG.ClientData.getKingdom()
+			if typeof(k) == "Instance" then k = k.Name end
+			if type(k) == "table" then k = k.Name or k.name or k.kingdom or k.Kingdom end
+			if type(k) == "string" and k ~= "" then myKingdom = k end
+		end
+		if not myKingdom then
+			local attr = LocalPlayer:GetAttribute("Kingdom") or LocalPlayer:GetAttribute("Clan") or LocalPlayer:GetAttribute("Tribe")
+			if type(attr) == "string" and attr ~= "" then myKingdom = attr end
+		end
+		-- Fallback: the kingdom whose members folder lists us.
+		if not myKingdom then
+			for _, kingdom in ipairs(kingdoms:GetChildren()) do
+				local members = kingdom:FindFirstChild("members")
+				if members then
+					for _, child in ipairs(members:GetChildren()) do
+						local v = TSG_KingdomChildValue(child)
+						if v == LocalPlayer
+							or (typeof(v) == "Instance" and v:IsA("Player") and v.Name == LocalPlayer.Name)
+							or (type(v) == "string" and v == LocalPlayer.Name)
+							or child.Name == LocalPlayer.Name then
+							myKingdom = kingdom.Name
+							break
+						end
+					end
+				end
+				if myKingdom then break end
+			end
+		end
+		if not myKingdom then return end
+
+		local myNode = kingdoms:FindFirstChild(myKingdom)
+		if not myNode then return end
+
+		-- Our own kingdom plus every relationship flagged as an ally.
+		local friendly = { [myKingdom] = true }
+		local relationships = myNode:FindFirstChild("relationships")
+		if relationships then
+			for _, child in ipairs(relationships:GetChildren()) do
+				if TSG_KingdomChildIsAlly(child) then
+					local allyName = TSG_KingdomRelationshipName(child)
+					if allyName and allyName ~= "" then
+						friendly[allyName] = true
+					end
+				end
+			end
+		end
+
+		-- Pull the player names out of every friendly kingdom's members folder.
+		for kingdomName in pairs(friendly) do
+			local node = kingdomName and kingdoms:FindFirstChild(kingdomName)
+			local members = node and node:FindFirstChild("members")
+			if members then
+				for _, child in ipairs(members:GetChildren()) do
+					local value = TSG_KingdomChildValue(child)
+					if typeof(value) == "Instance" and value:IsA("Player") then
+						names[value.Name] = true
+						ids[value.UserId] = true
+					elseif type(value) == "string" and value ~= "" then
+						names[value] = true
+					elseif type(value) == "number" then
+						ids[value] = true
+					end
+					-- Children that only carry a marker (true / empty) are named
+					-- after the player instead.
+					if child.ClassName ~= "Folder" and (value == nil or value == true or value == "") then
+						names[child.Name] = true
+					end
+				end
+			end
+		end
+	end)
+
+	TSG_KingdomAllyNames = names
+	TSG_KingdomAllyIds = ids
+end
+
+-- True when the player shares our kingdom or is in one allied with ours.
+function TSG_IsKingdomAlly(player)
+	if not player or player == LocalPlayer then return false end
+	TSG_RefreshKingdomAllies(false)
+	local names, ids = TSG_KingdomAllyNames, TSG_KingdomAllyIds
+	if names[player.Name] then return true end
+	if player.UserId and ids[player.UserId] then return true end
+	return false
+end
+
 Toggles.Camlock:OnChanged(function()
 	disconnect("Camlock")
 	disconnect("CamlockPlayerAdded")
@@ -9966,6 +10133,7 @@ Toggles.Camlock:OnChanged(function()
 			-- Ignoring teammates is built in for Camlock (no checkbox).
 			local ignoreTeam = true
 			local ignoreAlly = Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value
+			local ignoreKingdomAlly = Toggles.CamlockKingdomAlly and Toggles.CamlockKingdomAlly.Value
 			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value or {}
 
 			local function isExcludedTeam(p)
@@ -9996,6 +10164,7 @@ Toggles.Camlock:OnChanged(function()
 			local function camlockTargetValid(p)
 				if not p or p == LocalPlayer then return false end
 				if isCamlockBlacklisted(p) then return false end
+				if ignoreKingdomAlly and TSG_IsKingdomAlly(p) then return false end
 				local c = p.Character
 				if not c then return false end
 				if ignoreTeam and isSameTeamOnly(p) then return false end
@@ -10067,7 +10236,7 @@ Toggles.Camlock:OnChanged(function()
 				local outlineTargetSetting = (Options.OutlineTarget and Options.OutlineTarget.Value) or "All"
 				for _, otherPlayer in ipairs(camlockPlayers) do
 					if otherPlayer ~= LocalPlayer and otherPlayer.Character then
-						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) then
+						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) and not (ignoreKingdomAlly and TSG_IsKingdomAlly(otherPlayer)) then
 							local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
 							local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if otherRoot and otherHum and otherHum.Health > 0 then
@@ -10296,6 +10465,14 @@ end
 
 if Toggles.CamlockIgnoreAlly then
 	Toggles.CamlockIgnoreAlly:OnChanged(function()
+		if updatePVPModulesVisibility then
+			updatePVPModulesVisibility()
+		end
+	end)
+end
+
+if Toggles.CamlockKingdomAlly then
+	Toggles.CamlockKingdomAlly:OnChanged(function()
 		if updatePVPModulesVisibility then
 			updatePVPModulesVisibility()
 		end
