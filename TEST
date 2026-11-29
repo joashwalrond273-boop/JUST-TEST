@@ -9227,6 +9227,13 @@ Toggles.Camlock:OnChanged(function()
 		local camlockTarget = nil
 		local camlockNextPick = 0
 
+		-- Pin Down keeps the camera angles as plain numbers and smooths only
+		-- those. The camera position itself is rebuilt rigidly from the live
+		-- character position every frame, so the body can never lag behind the
+		-- camera and slide off the screen.
+		local camlockPinYaw = nil
+		local camlockPinPitch = nil
+
 		-- Anything water related counts as "in water": swimming, treading on the
 		-- surface, or walking/floating on it. There the camlock must leave the
 		-- body completely alone and only move the camera. The downward raycast
@@ -9569,36 +9576,65 @@ Toggles.Camlock:OnChanged(function()
 							if aimPart then
 								local aimPos = aimPart.Position
 								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-								local lerpFactor = math.clamp(smoothness, 0.01, 1)
+								-- Frame-rate independent smoothing, so the turn feels the
+								-- same on every FPS instead of snapping on high frame rates.
+								local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * dt)
 
 								if Toggles.PinDown and Toggles.PinDown.Value then
-									-- Pin Down: sit the camera directly behind the character's
-									-- back and look the same way the character faces, so the
-									-- body stays pinned on the screen. The player's own up/down
-									-- pitch and zoom are kept, so the screen can still be pulled
-									-- up and down instead of being frozen.
+									-- Pin Down: the camera is rebuilt rigidly behind the
+									-- character's back every frame and turned to face the
+									-- target, so the body stays pinned in the middle of the
+									-- screen no matter how far either of you moves. Only the
+									-- yaw/pitch angles are smoothed - never the position - so
+									-- the view stays level and nothing drifts off-screen.
 									local camLook = camera.CFrame.LookVector
-									local look = root.CFrame.LookVector
-									local flatFwd = Vector3.new(look.X, 0, look.Z)
-									if flatFwd.Magnitude < 0.001 then
-										flatFwd = Vector3.new(-camLook.X, 0, -camLook.Z)
-									end
-									flatFwd = flatFwd.Magnitude > 0.001 and flatFwd.Unit or Vector3.new(0, 0, 1)
 
+									-- Horizontal direction from the character to the target.
+									-- Aiming along this (instead of the body's own facing)
+									-- is what keeps the enemy in frame as it circles you.
+									local dirX, dirZ = aimPos.X - root.Position.X, aimPos.Z - root.Position.Z
+									local dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
+									if dirLen < 0.0001 then
+										dirX, dirZ = -camLook.X, -camLook.Z
+										dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
+										if dirLen < 0.0001 then dirX, dirZ, dirLen = 0, -1, 1 end
+									end
+									dirX, dirZ = dirX / dirLen, dirZ / dirLen
+
+									-- Yaw that makes the camera look along (dirX, dirZ).
+									local desiredYaw = math.atan2(-dirX, -dirZ)
+									-- Keep the player's own up/down pitch, so the screen can
+									-- still be pulled up and down during the lock.
+									local desiredPitch = math.asin(math.clamp(camLook.Y, -0.99, 0.99))
+
+									if camlockPinYaw == nil then
+										camlockPinYaw, camlockPinPitch = desiredYaw, desiredPitch
+									end
+									-- Take the shortest way round so the camera never spins
+									-- the long way when the target crosses behind it.
+									local yawDelta = ((desiredYaw - camlockPinYaw + math.pi) % (2 * math.pi)) - math.pi
+									camlockPinYaw = camlockPinYaw + yawDelta * lerpFactor
+									camlockPinPitch = camlockPinPitch + (desiredPitch - camlockPinPitch) * lerpFactor
+
+									-- Zoom distance/height come from the player's camera so
+									-- the lock respects how far they have pulled it out.
 									local offset = camera.CFrame.Position - root.Position
 									local dist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
-									local height = offset.Y
+									local height = math.clamp(offset.Y, -5, 10)
 									if dist < 1 then
 										-- First person: pull the camera back so the back is
 										-- visible rather than sitting on the head.
 										dist, height = 10, 2
 									end
 
-									local pitch = math.asin(math.clamp(camLook.Y, -1, 1))
-									local cosPitch = math.cos(pitch)
-									local desiredPos = root.Position + Vector3.new(-flatFwd.X * dist, height, -flatFwd.Z * dist)
-									local lookDir = Vector3.new(flatFwd.X * cosPitch, math.sin(pitch), flatFwd.Z * cosPitch)
-									camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(desiredPos, desiredPos + lookDir), lerpFactor)
+									local cosP = math.cos(camlockPinPitch)
+									local sinP = math.sin(camlockPinPitch)
+									local lookDir = Vector3.new(-math.sin(camlockPinYaw) * cosP, sinP, -math.cos(camlockPinYaw) * cosP)
+									-- Rigid position: rebuilt from the live root position
+									-- every frame with no positional lerp, so the body can
+									-- never slide to the edge of the screen.
+									local camPos = root.Position + Vector3.new(math.sin(camlockPinYaw) * dist, height, math.cos(camlockPinYaw) * dist)
+									camera.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
 								else
 									-- Not pinned: the plain aim-at-the-target camera lock.
 									camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), lerpFactor)
@@ -9608,6 +9644,10 @@ Toggles.Camlock:OnChanged(function()
 					end
 				end
 			else
+				-- No target: drop the smoothed angles so the next lock starts
+				-- from wherever the camera is then, instead of swinging from the
+				-- last fight's direction.
+				camlockPinYaw, camlockPinPitch = nil, nil
 				-- In water the shiftlock is kept even with no target: the mouse stays
 				-- locked to the centre, while the body is left completely free.
 				UserInputService.MouseBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
