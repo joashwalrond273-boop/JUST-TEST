@@ -5369,7 +5369,7 @@ MainLeft:AddSlider("AutoJumpStuds", {
 MainLeft:AddSlider("AutoJumpDelay", {
 	Text = "Auto Jump Delay",
 	Default = 0.25,
-	Min = 0.02,
+	Min = 0,
 	Max = 2,
 	Rounding = 2,
 	Compact = true,
