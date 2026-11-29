@@ -5363,7 +5363,7 @@ MainLeft:AddSlider("AutoJumpStuds", {
 MainLeft:AddSlider("AutoJumpDelay", {
 	Text = "Auto Jump Delay",
 	Default = 0.25,
-	Min = 0.05,
+	Min = 0,
 	Max = 2,
 	Rounding = 2,
 	Compact = true,
@@ -9116,7 +9116,22 @@ do
 
 		local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
 		local lerpFactor = math.clamp(smoothness, 0.01, 1)
-		camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
+
+		-- On land keep the target horizontally centred with no lag so they can
+		-- never drift off the screen (up/down stays free). In water the camera
+		-- has to aim on both axes, so it follows smoothly.
+		if TSG_SampleInWater() then
+			camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
+		else
+			local curCF = camera.CFrame
+			local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
+			local toTarget = aimPart.Position - curCF.Position
+			local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+			if flatDir.Magnitude > 0.001 then
+				local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+				camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
+			end
+		end
 	end
 
 	-- The aimlock can only do anything while Water Bypass is on or names are
@@ -9774,7 +9789,7 @@ local function applySpearSwordSlot(slot)
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
-			Options.OutlineStuds:SetValue(1)
+			Options.OutlineStuds:SetValue(3)
 		end
 	end
 end
