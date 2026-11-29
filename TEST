@@ -5597,7 +5597,7 @@ do
 		refreshStatsLabel()
 		statsRunning = true
 
-		track("SessionStats_Loop", RunService.RenderStepped:Connect(function()
+		track("SessionStats_Loop", RunService.Heartbeat:Connect(function()
 			if not statsRunning or not statsLabel then return end
 
 			local now = tick()
@@ -8310,7 +8310,7 @@ do
 		refreshShieldHud()
 		shieldHudRunning = true
 
-		track("ShieldHud_Loop", RunService.RenderStepped:Connect(function()
+		track("ShieldHud_Loop", RunService.Heartbeat:Connect(function()
 			if not shieldHudRunning or not shieldHudLabel then return end
 			refreshShieldHud()
 		end))
@@ -11035,7 +11035,6 @@ function SilentAimHK.sync()
 		TSG_RemoveNamecallHook(SilentAimHK.Namecall)
 	end
 	disconnect("SilentAimHKLoop")
-	disconnect("SilentAimHKAnim")
 	SilentAimHK.syncMouseHook()
 	if armed then
 		-- Sample the slot flag now (safe here: this runs on the UI thread, not
@@ -11047,12 +11046,11 @@ function SilentAimHK.sync()
 		SilentAimHK.Target = nil
 		-- Draw the ring immediately so it never trails a throttled update.
 		SilentAimHK.drawRing(SilentAimHK.showRing(), (Options.SAHKFOVRadius and Options.SAHKFOVRadius.Value) or 100, workspace.CurrentCamera)
-		-- Unthrottled loop that eases the ring to a new size, so dragging the FOV
-		-- Radius slider animates instead of snapping.
-		track("SilentAimHKAnim", RunService.RenderStepped:Connect(function(dt)
-			SilentAimHK.stepRing(dt)
-		end))
+		-- The ring easing runs at the top of the single heartbeat loop below (no
+		-- longer its own RenderStepped loop), so dragging the FOV Radius slider
+		-- still animates without an extra per-frame callback on the render thread.
 		track("SilentAimHKLoop", RunService.Heartbeat:Connect(function(dt)
+			SilentAimHK.stepRing(dt)
 			-- Refresh the WallBang water sample here, off the hook's stack, so the
 			-- intercept itself never triggers another engine call. Bullet Teleport
 			-- also uses the wallbang path, so it needs the same sample.
@@ -16215,7 +16213,7 @@ Toggles.PlayerESP:OnChanged(function()
 	end
 
 	refreshESPPlayerList()
-	track("ESP_Loop", RunService.RenderStepped:Connect(updateAllESP))
+	track("ESP_Loop", RunService.Heartbeat:Connect(updateAllESP))
 
 	for _, player in ipairs(espPlayerList) do
 		if player ~= LocalPlayer then
@@ -16388,7 +16386,7 @@ do
 			return
 		end
 
-		track("SpeedESP_Loop", RunService.RenderStepped:Connect(updateSpeedESP))
+		track("SpeedESP_Loop", RunService.Heartbeat:Connect(updateSpeedESP))
 		track("SpeedESP_Removing", Players.PlayerRemoving:Connect(function(player)
 			destroySpeedEntry(player)
 		end))
@@ -16909,7 +16907,7 @@ function TSG_BuildWeatherGrid(config)
 	end
 
 	local lastCellPos = nil
-	WeatherOverrideConnection = RunService.RenderStepped:Connect(function()
+	WeatherOverrideConnection = RunService.Heartbeat:Connect(function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
 		local base = camera.CFrame.Position
