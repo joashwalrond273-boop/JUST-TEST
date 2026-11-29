@@ -9183,6 +9183,28 @@ function isCamlockListActive()
 	return next(list) ~= nil
 end
 
+-- The Camlock back-lock drives the camera entirely by hand. The default Roblox
+-- camera keeps running its own orbit and wall-clipping raycast every frame even
+-- though the lock overwrites the result straight after, and that wasted work is
+-- what made the lock feel laggy. While the lock owns the camera it is switched
+-- to Scriptable (which stops the default camera) and handed back the moment it
+-- stops owning it. The flag makes the hand-back a one-off transition instead of
+-- a per-frame property write, and stops it clobbering another camera owner
+-- (e.g. Freecam) that was never ours. Globals because the main chunk is already
+-- at Luau's 200-local register limit and both the per-frame loop and the
+-- toggle-off branch need them.
+camlockOwnsCamera = false
+function camlockReleaseCamera()
+	if not camlockOwnsCamera then return end
+	camlockOwnsCamera = false
+	local cam = workspace.CurrentCamera
+	if cam and cam.CameraType == Enum.CameraType.Scriptable then
+		cam.CameraType = Enum.CameraType.Custom
+		local lh = getHumanoid()
+		if lh then cam.CameraSubject = lh end
+	end
+end
+
 Toggles.Camlock:OnChanged(function()
 	disconnect("Camlock")
 	disconnect("CamlockPlayerAdded")
@@ -9301,15 +9323,29 @@ Toggles.Camlock:OnChanged(function()
 			return true, otherRoot
 		end
 
+		-- Shared velocity writer. The outline and pull paths used to allocate a
+		-- fresh closure and pcall one on every player (and every frame) they
+		-- touched; pcall with a function reference and arguments does not
+		-- allocate, so the same protection is kept for free.
+		local function camlockSetVelocity(rootPart, newVel)
+			rootPart.AssemblyLinearVelocity = newVel
+		end
+
 		-- The outline push scans every player, so it is throttled instead of
 		-- running on all 60 frames a second.
 		local camlockOutlineNext = 0
 
 		track("Camlock", RunService.RenderStepped:Connect(function(dt)
-			if not isAlive() then return end
+			if not isAlive() then
+				camlockReleaseCamera()
+				return
+			end
 			local root = getRootPart()
 			local hum = getHumanoid()
-			if not root or not hum then return end
+			if not root or not hum then
+				camlockReleaseCamera()
+				return
+			end
 
 			-- In water the camlock only moves the camera. The body is left
 			-- untouched, so it behaves exactly as if the camlock were off.
@@ -9324,6 +9360,7 @@ Toggles.Camlock:OnChanged(function()
 			if isWaterBypassActive(inWater) then
 				camlockTarget = nil
 				hum.AutoRotate = true
+				camlockReleaseCamera()
 				return
 			end
 
@@ -9333,6 +9370,7 @@ Toggles.Camlock:OnChanged(function()
 			if AimlockTargetPlayer then
 				camlockTarget = nil
 				hum.AutoRotate = true
+				camlockReleaseCamera()
 				return
 			end
 
@@ -9431,21 +9469,17 @@ Toggles.Camlock:OnChanged(function()
 											otherPos.Z + pushDir.Z * minOutlineStuds
 										)
 
-										pcall(function()
-											local vel = root.AssemblyLinearVelocity or root.Velocity
-											if vel then
-												local moveTowards = vel.X * (-pushDir.X) + vel.Z * (-pushDir.Z)
-												if moveTowards > 0 then
-													local correctedVel = Vector3.new(
-														vel.X - (-pushDir.X * moveTowards),
-														vel.Y,
-														vel.Z - (-pushDir.Z * moveTowards)
-													)
-													root.AssemblyLinearVelocity = correctedVel
-													root.Velocity = correctedVel
-												end
+										local vel = root.AssemblyLinearVelocity or root.Velocity
+										if vel then
+											local moveTowards = vel.X * (-pushDir.X) + vel.Z * (-pushDir.Z)
+											if moveTowards > 0 then
+												pcall(camlockSetVelocity, root, Vector3.new(
+													vel.X + pushDir.X * moveTowards,
+													vel.Y,
+													vel.Z + pushDir.Z * moveTowards
+												))
 											end
-										end)
+										end
 									end
 								end
 							end
@@ -9492,39 +9526,33 @@ Toggles.Camlock:OnChanged(function()
 							myPos.Z + pullDir.Z * pullStep
 						)
 
-						pcall(function()
-							local maxVelAllowed = math.max(0, (currentDist - stopBoundary)) / 0.016
-							local safeVelMag = math.min(velMag, maxVelAllowed)
-							local pullVel = pullDir * safeVelMag
-							local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
-							local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
-							local curTowards = flatCur:Dot(pullDir)
-							local desiredTowards = math.max(curTowards, safeVelMag)
-							local deltaTowards = desiredTowards - curTowards
-							local newFlat = flatCur + pullDir * deltaTowards
-							local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
-							root.AssemblyLinearVelocity = newVel
-							root.Velocity = newVel
-						end)
+						local maxVelAllowed = math.max(0, (currentDist - stopBoundary)) / 0.016
+						local safeVelMag = math.min(velMag, maxVelAllowed)
+						local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+						local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+						local curTowards = flatCur:Dot(pullDir)
+						local deltaTowards = math.max(curTowards, safeVelMag) - curTowards
+						local newFlat = flatCur + pullDir * deltaTowards
+						pcall(camlockSetVelocity, root, Vector3.new(newFlat.X, curVel.Y, newFlat.Z))
 					elseif currentDist <= stopBoundary and pullDir.Magnitude > 0 then
-						pcall(function()
-							local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
-							local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
-							local curTowards = flatCur:Dot(pullDir)
-							if curTowards > 0 then
-								local newFlat = flatCur - pullDir * curTowards
-								local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
-								root.AssemblyLinearVelocity = newVel
-								root.Velocity = newVel
-							end
-						end)
+						local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+						local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+						local curTowards = flatCur:Dot(pullDir)
+						if curTowards > 0 then
+							local newFlat = flatCur - pullDir * curTowards
+							pcall(camlockSetVelocity, root, Vector3.new(newFlat.X, curVel.Y, newFlat.Z))
+						end
 					end
 				end
 			end
 
 			if closestPlayer then
-				UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-				UserInputService.MouseIconEnabled = false
+				if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+					UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+				end
+				if UserInputService.MouseIconEnabled then
+					UserInputService.MouseIconEnabled = false
+				end
 
 				local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
 				if targetRoot then
@@ -9560,14 +9588,20 @@ Toggles.Camlock:OnChanged(function()
 					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
 						local camera = workspace.CurrentCamera
 						if camera then
+							-- Switching the default camera off while the lock owns it
+							-- is what removes the per-frame fight (and its wall-clipping
+							-- raycast) that made the lock feel laggy. The read-back check
+							-- keeps it a transition (and re-asserts it if the game
+							-- switched the camera back, e.g. on respawn), not a
+							-- per-frame property write.
+							if camera.CameraType ~= Enum.CameraType.Scriptable then
+								camera.CameraType = Enum.CameraType.Scriptable
+								camera.CameraSubject = nil
+							end
+							camlockOwnsCamera = true
 							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
 							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
 							if aimPart then
-								local aimPos = aimPart.Position
-								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-								-- Frame-rate independent smoothing, so the turn feels the
-								-- same on every FPS instead of snapping on high frame rates.
-								local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * dt)
 
 								-- Back view (always on): the camera sits rigidly
 								-- behind the character's back and looks the same way
@@ -9582,8 +9616,9 @@ Toggles.Camlock:OnChanged(function()
 								--   * the distance is locked in when the lock engages
 								--     (sampling it every frame made the camera bob as
 								--     the character moved),
-								--   * only the yaw is smoothed; the pitch is the
-								--     player's own and also swings the camera up and
+								--   * the yaw is taken straight from the body, which is
+								--     already smoothed by the body turn, and the pitch
+								--     is the player's own and swings the camera up and
 								--     over the head, like a normal third-person camera.
 
 								-- Horizontal direction the character is facing.
@@ -9629,10 +9664,11 @@ Toggles.Camlock:OnChanged(function()
 									camlockPinDist = math.clamp(camlockPinDist - wheel * 2, 4, 40)
 								end
 
-								-- Shortest way round so the camera never spins the long
-								-- way when the target crosses behind it.
-								local yawDelta = ((desiredYaw - camlockPinYaw + math.pi) % (2 * math.pi)) - math.pi
-								camlockPinYaw = camlockPinYaw + yawDelta * lerpFactor
+								-- Glue the camera straight behind the back. The body's
+								-- own turn is already smoothed, so following it exactly
+								-- keeps the camera locked to the character's back instead
+								-- of trailing behind it with a second layer of lag.
+								camlockPinYaw = desiredYaw
 
 								-- Orbit the pivot at the character's head. The camera
 								-- sits opposite the look direction, so pitching down
@@ -9646,6 +9682,10 @@ Toggles.Camlock:OnChanged(function()
 								camera.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
 							end
 						end
+					else
+						-- Camera Lock is off (or we do not own the camera): hand
+						-- it back instead of leaving it frozen.
+						camlockReleaseCamera()
 					end
 				end
 			else
@@ -9654,10 +9694,17 @@ Toggles.Camlock:OnChanged(function()
 				-- last fight's direction.
 				camlockPinYaw, camlockPinPitch = nil, nil
 				camlockPinDist, camlockPinHeight = nil, nil
+				camlockReleaseCamera()
 				-- In water the shiftlock is kept even with no target: the mouse stays
 				-- locked to the centre, while the body is left completely free.
-				UserInputService.MouseBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
-				UserInputService.MouseIconEnabled = not inWater
+				local wantBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+				if UserInputService.MouseBehavior ~= wantBehavior then
+					UserInputService.MouseBehavior = wantBehavior
+				end
+				local wantIcon = not inWater
+				if UserInputService.MouseIconEnabled ~= wantIcon then
+					UserInputService.MouseIconEnabled = wantIcon
+				end
 				hum.AutoRotate = true
 				if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
 					root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
@@ -9665,6 +9712,7 @@ Toggles.Camlock:OnChanged(function()
 			end
 		end))
 	else
+		camlockReleaseCamera()
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
 		local hum = getHumanoid()
