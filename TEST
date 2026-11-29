@@ -9556,23 +9556,34 @@ Toggles.Camlock:OnChanged(function()
 								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
 								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value then
-									-- Allow Look Down: hard-lock the horizontal aim (yaw) straight to
-									-- the target so the mouse cannot turn the view left or right at
-									-- all, while the camera's own pitch is kept so up/down stays free
-									local curCF = camera.CFrame
-									local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
-
-									local toTarget = aimPos - curCF.Position
-									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-									if flatDir.Magnitude > 0.001 then
-										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
-									end
+								-- Keep the character centred: orbit the camera directly behind
+								-- the character (facing the target) at its current distance and
+								-- height, then look straight at it. The old code pivoted the
+								-- camera in place at the target, which swung your own body off
+								-- the frame once the target was close.
+								local charPos = root.Position
+								local toTarget = aimPos - charPos
+								local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+								local yaw
+								if flatDir.Magnitude > 0.001 then
+									flatDir = flatDir.Unit
+									yaw = math.atan2(-flatDir.X, -flatDir.Z)
 								else
-									-- Default lock: the camera fully follows the target (pitch included)
-									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
-									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+									local look = root.CFrame.LookVector
+									yaw = math.atan2(-look.X, -look.Z)
+								end
+
+								local offset = camera.CFrame.Position - charPos
+								local dist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
+								local height = offset.Y
+
+								if dist < 1 then
+									-- Camera is parked on the character (first person): there is
+									-- no third-person offset to orbit, so just aim in place.
+									camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), lerpFactor)
+								else
+									local desiredPos = charPos + Vector3.new(math.sin(yaw) * dist, height, math.cos(yaw) * dist)
+									camera.CFrame = camera.CFrame:Lerp(CFrame.new(desiredPos, charPos), lerpFactor)
 								end
 							end
 						end
