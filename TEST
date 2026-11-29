@@ -3200,7 +3200,7 @@ MiscGroup:AddDropdown("HitSoundSelect", {
 
 MiscGroup:AddDropdown("HitEffectSelect", {
 	Text = "Hit Effect",
-	Values = { "None", "Lightning", "Fire", "Explosion", "Poison", "Shockwave", "Blood", "Sakura", "Void", "Holy", "Shadow", "Water", "Fireworks", "Meteor", "Rainbow", "Black Hole", "Tornado", "Hearts", "Slash", "Nuke", "Soul" },
+	Values = { "None", "Lightning", "Fire", "Explosion", "Blood", "Slash" },
 	Default = "None",
 })
 
@@ -3535,82 +3535,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				Speed = NumberRange.new(6, 12),
 				SpreadAngle = Vector2.new(180, 180),
 			})
-		elseif selected == "Poison" then
-			emitWindow = 0.6
-			totalLife = 2.4
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(120, 220, 80), Color3.fromRGB(35, 110, 25)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2),
-					NumberSequenceKeypoint.new(1, 9),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.3),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1.2, 1.7),
-				Rate = 75,
-				Speed = NumberRange.new(2, 5),
-				SpreadAngle = Vector2.new(60, 60),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-90, 90),
-				LightEmission = 0.3,
-			})
-		elseif selected == "Shockwave" then
-			emitWindow = 0.2
-			totalLife = 1.1
-
-			local flash = Instance.new("PointLight")
-			flash.Color = Color3.fromRGB(200, 230, 255)
-			flash.Range = 22
-			flash.Brightness = 3
-			flash.Parent = anchor
-
-			-- Ground ring that expands outwards from the impact point.
-			local ring = Instance.new("Part")
-			ring.Anchored = true
-			ring.CanCollide = false
-			ring.CanQuery = false
-			ring.CanTouch = false
-			ring.CastShadow = false
-			ring.Material = Enum.Material.Neon
-			ring.Color = Color3.fromRGB(190, 225, 255)
-			ring.Shape = Enum.PartType.Cylinder
-			ring.Size = Vector3.new(0.15, 1, 1)
-			ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-			ring.Parent = fxFolder
-			table.insert(extras, ring)
-
-			task.spawn(function()
-				local grow = 0
-				while grow < 1 and ring.Parent do
-					grow += 0.06
-					local diameter = 1 + grow * 12
-					ring.Size = Vector3.new(0.15, diameter, diameter)
-					ring.Transparency = math.clamp(grow, 0, 1)
-					task.wait(0.02)
-				end
-			end)
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(205, 215, 225), Color3.fromRGB(120, 130, 140)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(1, 6),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.4),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.4, 0.7),
-				Rate = 120,
-				Speed = NumberRange.new(18, 28),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, -6, 0),
-				LightEmission = 0.3,
-			})
 		elseif selected == "Blood" then
 			emitWindow = 0.1
 			totalLife = 1.2
@@ -3632,410 +3556,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				SpreadAngle = Vector2.new(180, 180),
 				Acceleration = Vector3.new(0, -60, 0),
 				LightEmission = 0,
-			})
-		elseif selected == "Sakura" then
-			emitWindow = 0.8
-			totalLife = 2.8
-
-			local glow = Instance.new("PointLight")
-			glow.Color = Color3.fromRGB(255, 170, 205)
-			glow.Range = 12
-			glow.Brightness = 1.5
-			glow.Parent = anchor
-			table.insert(extras, glow)
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 200, 225), Color3.fromRGB(255, 130, 180)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.6),
-					NumberSequenceKeypoint.new(1, 0.4),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1.2, 1.8),
-				Rate = 90,
-				Speed = NumberRange.new(3, 8),
-				SpreadAngle = Vector2.new(180, 180),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-120, 120),
-				Acceleration = Vector3.new(0, -8, 0),
-				LightEmission = 0.2,
-			})
-		elseif selected == "Void" then
-			emitWindow = 0.5
-			totalLife = 1.8
-
-			local core = Instance.new("PointLight")
-			core.Color = Color3.fromRGB(160, 60, 255)
-			core.Range = 26
-			core.Brightness = 3.5
-			core.Parent = anchor
-			table.insert(extras, core)
-
-			-- Negative speed pulls the particles inwards for an imploding look.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(200, 140, 255), Color3.fromRGB(70, 0, 130)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 4),
-					NumberSequenceKeypoint.new(1, 0),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.4, 0.7),
-				Rate = 160,
-				Speed = NumberRange.new(-22, -10),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-
-			-- Vertical beam rising out of the impact point.
-			local beam = Instance.new("Part")
-			beam.Anchored = true
-			beam.CanCollide = false
-			beam.CanQuery = false
-			beam.CanTouch = false
-			beam.CastShadow = false
-			beam.Material = Enum.Material.Neon
-			beam.Color = Color3.fromRGB(150, 60, 255)
-			beam.Transparency = 0.35
-			beam.Size = Vector3.new(0.6, 14, 0.6)
-			beam.CFrame = CFrame.new(position + Vector3.new(0, 7, 0))
-			beam.Parent = fxFolder
-			table.insert(extras, beam)
-		elseif selected == "Holy" then
-			emitWindow = 0.4
-			totalLife = 1.8
-
-			local halo = Instance.new("PointLight")
-			halo.Color = Color3.fromRGB(255, 230, 150)
-			halo.Range = 24
-			halo.Brightness = 3.5
-			halo.Parent = anchor
-			table.insert(extras, halo)
-
-			-- Sparkles that drift upwards like a blessing.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 250, 210), Color3.fromRGB(255, 185, 50)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2.4),
-					NumberSequenceKeypoint.new(1, 0),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.8, 1.3),
-				Rate = 120,
-				Speed = NumberRange.new(3, 9),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, 16, 0),
-				LightEmission = 1,
-			})
-
-			-- Pillar of light rising out of the impact.
-			local pillar = Instance.new("Part")
-			pillar.Anchored = true
-			pillar.CanCollide = false
-			pillar.CanQuery = false
-			pillar.CanTouch = false
-			pillar.CastShadow = false
-			pillar.Material = Enum.Material.Neon
-			pillar.Color = Color3.fromRGB(255, 225, 140)
-			pillar.Transparency = 0.45
-			pillar.Size = Vector3.new(1.6, 10, 1.6)
-			pillar.CFrame = CFrame.new(position + Vector3.new(0, 5, 0))
-			pillar.Parent = fxFolder
-			table.insert(extras, pillar)
-		elseif selected == "Shadow" then
-			emitWindow = 0.5
-			totalLife = 1.8
-
-			local drain = Instance.new("PointLight")
-			drain.Color = Color3.fromRGB(95, 25, 160)
-			drain.Range = 20
-			drain.Brightness = 2.2
-			drain.Parent = anchor
-			table.insert(extras, drain)
-
-			-- Negative speed sucks the dark smoke inwards for an imploding look.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(70, 20, 110), Color3.fromRGB(15, 0, 25)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 6),
-					NumberSequenceKeypoint.new(1, 0.5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.55),
-					NumberSequenceKeypoint.new(1, 0.9),
-				}),
-				Lifetime = NumberRange.new(0.7, 1.1),
-				Rate = 90,
-				Speed = NumberRange.new(-18, -8),
-				SpreadAngle = Vector2.new(180, 180),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-80, 80),
-			})
-		elseif selected == "Water" then
-			emitWindow = 0.25
-			totalLife = 1.3
-
-			local splash = Instance.new("PointLight")
-			splash.Color = Color3.fromRGB(90, 180, 255)
-			splash.Range = 16
-			splash.Brightness = 1.8
-			splash.Parent = anchor
-			table.insert(extras, splash)
-
-			-- Droplets that arc outwards and fall, like a splash.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(190, 235, 255), Color3.fromRGB(40, 120, 220)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.6),
-					NumberSequenceKeypoint.new(1, 0.2),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.15),
-					NumberSequenceKeypoint.new(1, 0.7),
-				}),
-				Lifetime = NumberRange.new(0.5, 0.9),
-				Rate = 180,
-				Speed = NumberRange.new(16, 30),
-				SpreadAngle = Vector2.new(150, 150),
-				Acceleration = Vector3.new(0, -70, 0),
-				LightEmission = 0.4,
-			})
-		elseif selected == "Fireworks" then
-			emitWindow = 0.12
-			totalLife = 2
-
-			-- One big multicoloured burst that then falls like confetti.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 90, 90)),
-					ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 230, 90)),
-					ColorSequenceKeypoint.new(0.66, Color3.fromRGB(120, 220, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 120, 255)),
-				}),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.8),
-					NumberSequenceKeypoint.new(1, 0.3),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.8, 1.3),
-				Rate = 240,
-				Speed = NumberRange.new(22, 40),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, -45, 0),
-				LightEmission = 1,
-			})
-		elseif selected == "Meteor" then
-			emitWindow = 0.3
-			totalLife = 1.6
-
-			local impact = Instance.new("PointLight")
-			impact.Color = Color3.fromRGB(255, 120, 40)
-			impact.Range = 30
-			impact.Brightness = 4.5
-			impact.Parent = anchor
-			task.delay(0.25, function()
-				if impact.Parent then impact:Destroy() end
-			end)
-
-			-- Fire streak slamming down into the impact point.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/fire_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 230, 150), Color3.fromRGB(160, 40, 0)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2.5),
-					NumberSequenceKeypoint.new(1, 5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.2),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.4, 0.8),
-				Rate = 200,
-				Speed = NumberRange.new(0, 6),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, -34, 0),
-				LightEmission = 1,
-			})
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(70, 55, 45), Color3.fromRGB(140, 120, 100)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 4),
-					NumberSequenceKeypoint.new(1, 12),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.5),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.9, 1.4),
-				Rate = 80,
-				Speed = NumberRange.new(6, 12),
-				SpreadAngle = Vector2.new(180, 180),
-			})
-		elseif selected == "Rainbow" then
-			emitWindow = 0.3
-			totalLife = 2.2
-
-			local rainbowLight = Instance.new("PointLight")
-			rainbowLight.Color = Color3.fromRGB(255, 180, 255)
-			rainbowLight.Range = 26
-			rainbowLight.Brightness = 3.5
-			rainbowLight.Parent = anchor
-
-			-- Multicoloured burst that arcs out and falls like glitter.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 70, 70)),
-					ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 225, 80)),
-					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 255, 130)),
-					ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80, 190, 255)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(205, 100, 255)),
-				}),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 2),
-					NumberSequenceKeypoint.new(1, 0.4),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.7, 1.2),
-				Rate = 220,
-				Speed = NumberRange.new(14, 30),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, -14, 0),
-				LightEmission = 1,
-			})
-		elseif selected == "Black Hole" then
-			emitWindow = 0.9
-			totalLife = 2.4
-
-			local core = Instance.new("Part")
-			core.Shape = Enum.PartType.Ball
-			core.Material = Enum.Material.Neon
-			core.Color = Color3.fromRGB(70, 25, 140)
-			core.Size = Vector3.new(2.4, 2.4, 2.4)
-			core.Anchored = true
-			core.CanCollide = false
-			core.CanQuery = false
-			core.CastShadow = false
-			core.CFrame = CFrame.new(position)
-			core.Parent = fxFolder
-			table.insert(extras, core)
-
-			local swirl = Instance.new("PointLight")
-			swirl.Color = Color3.fromRGB(150, 90, 255)
-			swirl.Range = 34
-			swirl.Brightness = 4
-			swirl.Parent = anchor
-
-			-- Matter spiralling inwards: negative speed drags particles onto the core.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(210, 165, 255), Color3.fromRGB(60, 15, 120)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.2),
-					NumberSequenceKeypoint.new(1, 4),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.1),
-					NumberSequenceKeypoint.new(1, 0.25),
-				}),
-				Lifetime = NumberRange.new(0.8, 1.2),
-				Rate = 170,
-				Speed = NumberRange.new(-42, -16),
-				SpreadAngle = Vector2.new(180, 180),
-				RotSpeed = NumberRange.new(-300, 300),
-				LightEmission = 1,
-			})
-		elseif selected == "Tornado" then
-			emitWindow = 0.9
-			totalLife = 2.8
-
-			-- Translucent funnel the debris spins inside of.
-			local funnel = Instance.new("Part")
-			funnel.Material = Enum.Material.ForceField
-			funnel.Color = Color3.fromRGB(200, 215, 235)
-			funnel.Size = Vector3.new(6, 16, 6)
-			funnel.Transparency = 0.85
-			funnel.Anchored = true
-			funnel.CanCollide = false
-			funnel.CanQuery = false
-			funnel.CastShadow = false
-			funnel.CFrame = CFrame.new(position + Vector3.new(0, 8, 0))
-			funnel.Parent = fxFolder
-			table.insert(extras, funnel)
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(150, 160, 175), Color3.fromRGB(235, 240, 250)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.5),
-					NumberSequenceKeypoint.new(1, 5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.4),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.7, 1.1),
-				Rate = 140,
-				Speed = NumberRange.new(16, 30),
-				SpreadAngle = Vector2.new(8, 8),
-				RotSpeed = NumberRange.new(-500, 500),
-				Acceleration = Vector3.new(0, 40, 0),
-			})
-		elseif selected == "Hearts" then
-			emitWindow = 0.3
-			totalLife = 2.2
-
-			local love = Instance.new("PointLight")
-			love.Color = Color3.fromRGB(255, 110, 170)
-			love.Range = 22
-			love.Brightness = 3
-			love.Parent = anchor
-
-			-- Floating hearts that drift upward.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 90, 150)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 195, 225)),
-				}),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.4),
-					NumberSequenceKeypoint.new(1, 0.5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.05),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.9, 1.4),
-				Rate = 110,
-				Speed = NumberRange.new(8, 18),
-				SpreadAngle = Vector2.new(60, 60),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-120, 120),
-				Acceleration = Vector3.new(0, 12, 0),
-				LightEmission = 0.8,
 			})
 		elseif selected == "Slash" then
 			emitWindow = 0.12
@@ -4071,113 +3591,6 @@ Xeno_PlayHitEffect = function(hitArgs)
 				Rate = 120,
 				Speed = NumberRange.new(14, 28),
 				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-		elseif selected == "Nuke" then
-			emitWindow = 0.35
-			totalLife = 2.6
-
-			local blast = Instance.new("PointLight")
-			blast.Color = Color3.fromRGB(255, 210, 140)
-			blast.Range = 46
-			blast.Brightness = 6
-			blast.Parent = anchor
-			task.delay(0.5, function()
-				if blast.Parent then blast:Destroy() end
-			end)
-
-			-- Expanding fireball plus the shockwave dust it kicks up.
-			local ball = Instance.new("Part")
-			ball.Shape = Enum.PartType.Ball
-			ball.Material = Enum.Material.Neon
-			ball.Color = Color3.fromRGB(255, 180, 90)
-			ball.Size = Vector3.new(1, 1, 1)
-			ball.Anchored = true
-			ball.CanCollide = false
-			ball.CanQuery = false
-			ball.CastShadow = false
-			ball.CFrame = CFrame.new(position)
-			ball.Parent = fxFolder
-			table.insert(extras, ball)
-			task.spawn(function()
-				for i = 1, 12 do
-					if not ball.Parent then return end
-					local s = 1 + i * 1.9
-					ball.Size = Vector3.new(s, s, s)
-					ball.Transparency = 0.15 + i * 0.06
-					task.wait(0.04)
-				end
-			end)
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/fire_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 240, 170), Color3.fromRGB(170, 45, 0)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 3),
-					NumberSequenceKeypoint.new(1, 9),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.15),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.5, 0.9),
-				Rate = 260,
-				Speed = NumberRange.new(10, 34),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(80, 70, 60), Color3.fromRGB(160, 145, 125)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 5),
-					NumberSequenceKeypoint.new(1, 16),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.55),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1, 1.6),
-				Rate = 90,
-				Speed = NumberRange.new(8, 18),
-				SpreadAngle = Vector2.new(180, 180),
-			})
-		elseif selected == "Soul" then
-			emitWindow = 0.5
-			totalLife = 2.6
-
-			local eerie = Instance.new("PointLight")
-			eerie.Color = Color3.fromRGB(120, 255, 210)
-			eerie.Range = 28
-			eerie.Brightness = 3.5
-			eerie.Parent = anchor
-			task.delay(0.6, function()
-				if eerie.Parent then eerie:Destroy() end
-			end)
-
-			-- Green wisps that rise slowly and drift, like a soul leaving.
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(190, 255, 235)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(40, 150, 120)),
-				}),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.5),
-					NumberSequenceKeypoint.new(1, 3),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.15),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(1.1, 1.7),
-				Rate = 90,
-				Speed = NumberRange.new(2, 6),
-				SpreadAngle = Vector2.new(40, 40),
-				Rotation = NumberRange.new(0, 360),
-				RotSpeed = NumberRange.new(-60, 60),
-				Acceleration = Vector3.new(0, 9, 0),
 				LightEmission = 1,
 			})
 		end
@@ -5897,11 +5310,6 @@ MainLeft:AddCheckbox("WalkOnWater", {
 	Default = false,
 })
 
-MainLeft:AddCheckbox("Noclip", {
-	Text = "Noclip",
-	Default = false,
-})
-
 MainLeft:AddCheckbox("FastPickup", {
 	Text = "Auto Pickup",
 	Default = false,
@@ -7391,11 +6799,6 @@ CombatCamlock:AddSlider("OutlineStuds", {
 })
 
 -- CONFIG TAB (RIGHT)
-CombatCamlockConfig:AddCheckbox("CamlockCameraLerp", {
-	Text = "Camera Lock",
-	Default = true,
-})
-
 CombatCamlockConfig:AddCheckbox("CamlockFreePitch", {
 	Text = "Rotation FOV",
 	Default = false,
@@ -8224,20 +7627,11 @@ end)
 
 updatePVPModulesVisibility = function()
 	local isCam = (Toggles.Camlock and Toggles.Camlock.Value) or false
-	local isCamLerp = (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) or false
 	local isCLSlot = (Toggles.CamlockSlotSystem and Toggles.CamlockSlotSystem.Value) or false
 	local isWaterBypass = (Toggles.WaterBypass and Toggles.WaterBypass.Value) or false
 
 	local isOutline = isCam and ((Toggles.Outline and Toggles.Outline.Value) or (Toggles.Cutline and Toggles.Cutline.Value) or false)
 
-	if Toggles.CamlockCameraLerp then
-		if Toggles.CamlockCameraLerp.Visible ~= nil then
-			Toggles.CamlockCameraLerp.Visible = true
-		end
-		if Toggles.CamlockCameraLerp.Holder then
-			Toggles.CamlockCameraLerp.Holder.Visible = true
-		end
-	end
 	if Toggles.CamlockFreePitch then
 		if Toggles.CamlockFreePitch.Visible ~= nil then
 			Toggles.CamlockFreePitch.Visible = true
@@ -8247,20 +7641,20 @@ updatePVPModulesVisibility = function()
 		end
 	end
 	if Options.CamlockSmoothness then
-		Options.CamlockSmoothness.Visible = isCamLerp
+		Options.CamlockSmoothness.Visible = isCam
 		if Options.CamlockSmoothness.Holder then
-			Options.CamlockSmoothness.Holder.Visible = isCamLerp
+			Options.CamlockSmoothness.Holder.Visible = isCam
 		end
 	end
 	if Options.CamlockTurnSmoothness then
-		Options.CamlockTurnSmoothness.Visible = isCamLerp
+		Options.CamlockTurnSmoothness.Visible = isCam
 		if Options.CamlockTurnSmoothness.Holder then
-			Options.CamlockTurnSmoothness.Holder.Visible = isCamLerp
+			Options.CamlockTurnSmoothness.Holder.Visible = isCam
 		end
 	end
 	-- The aim part is shared by the camlock and the water aimbot, so it shows
 	-- whenever either of them can use it.
-	local showAimPart = isCamLerp or isWaterBypass
+	local showAimPart = isCam or isWaterBypass
 	if Options.CamlockAimPart then
 		Options.CamlockAimPart.Visible = showAimPart
 		if Options.CamlockAimPart.Holder then
@@ -10107,45 +9501,43 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- True Camera Interpolation (Smooth Lerp). In water this always
-					-- runs, since the body can't be turned to aim anymore.
-					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
-						local camera = workspace.CurrentCamera
-						if camera then
-							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
-							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-							if aimPart then
-								local aimPos = aimPart.Position
-								-- Aim Prediction is built in (2) and Vertical Offset is 0,
-								-- so neither is exposed as a slider anymore.
-								local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
-								aimPos = aimPos + (targetVel * 0.2)
-								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-								local lerpFactor = math.clamp(smoothness, 0.01, 1)
+					-- The camera lock now always runs while a target is held (it
+					-- used to need the Camera Lock toggle), so the target can never
+					-- slide off to the side of the screen.
+					local camera = workspace.CurrentCamera
+					if camera then
+						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
+						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+						if aimPart then
+							local aimPos = aimPart.Position
+							-- Aim Prediction is built in (2) and Vertical Offset is 0,
+							-- so neither is exposed as a slider anymore.
+							local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+							aimPos = aimPos + (targetVel * 0.2)
+							local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+							local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								-- In water the lock is a pure aimbot: the camera follows the
-								-- target on both axes, so Free Pitch is ignored there.
-								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater then
-									-- Allow Look Down: interpolate only the yaw (horizontal aim) toward
-									-- the target so the player keeps full vertical (pitch) control
-									local curCF = camera.CFrame
-									local look = curCF.LookVector
-									local curYaw = math.atan2(-look.X, -look.Z)
-									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
+							local curCF = camera.CFrame
+							local curLook = curCF.LookVector
+							local curPitch = math.asin(math.clamp(curLook.Y, -1, 1))
 
-									local toTarget = aimPos - curCF.Position
-									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-									if flatDir.Magnitude > 0.001 then
-										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
-										local newYaw = curYaw + (yawDelta * lerpFactor)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
-									end
-								else
-									-- Default lock: the camera fully follows the target (pitch included)
-									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
-									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+							local toTarget = aimPos - curCF.Position
+							local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+							if flatDir.Magnitude > 0.001 then
+								-- Snap the yaw straight onto the target every frame, so
+								-- the mouse can't drag the screen left or right off them.
+								local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+
+								-- Keep the old soft pitch follow, so looking up and down
+								-- still feels the same. "Rotation FOV" (Free Pitch) leaves
+								-- it fully under the player's control.
+								local newPitch = curPitch
+								if not (Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater) then
+									local targetPitch = math.atan2(toTarget.Y, flatDir.Magnitude)
+									newPitch = curPitch + (targetPitch - curPitch) * lerpFactor
 								end
+
+								camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(newPitch, targetYaw, 0)
 							end
 						end
 					end
@@ -10170,14 +9562,6 @@ Toggles.Camlock:OnChanged(function()
 		end
 	end
 end)
-
-if Toggles.CamlockCameraLerp then
-	Toggles.CamlockCameraLerp:OnChanged(function()
-		if updatePVPModulesVisibility then
-			updatePVPModulesVisibility()
-		end
-	end)
-end
 
 if Toggles.CamlockSlotSystem then
 	Toggles.CamlockSlotSystem:OnChanged(function()
@@ -11938,67 +11322,6 @@ do
 					waterPlatform.CFrame = CFrame.new(pos.X, waterHeight + 0.5, pos.Z)
 				else
 					waterPlatform.Position = Vector3.new(0, -500, 0)
-				end
-			end
-		end))
-	end)
-end
-
--- Noclip (ported from the old uriel script): clears CanCollide on the character
--- so you can walk through walls. The character's parts are cached and the pass
--- only touches those parts instead of running GetDescendants() on the whole
--- character every physics step, which is what made the old version heat up a
--- phone. Respawns rebuild the cache automatically.
-do
-	local noclipParts = {}
-	local noclipCharacter = nil
-	local noclipAddedConn = nil
-
-	local function setNoclipCharacter(character)
-		if noclipAddedConn then
-			noclipAddedConn:Disconnect()
-			noclipAddedConn = nil
-		end
-		table.clear(noclipParts)
-		noclipCharacter = character
-		if not character then return end
-		for _, descendant in ipairs(character:GetDescendants()) do
-			if descendant:IsA("BasePart") then
-				noclipParts[descendant] = true
-			end
-		end
-		noclipAddedConn = character.DescendantAdded:Connect(function(descendant)
-			if descendant:IsA("BasePart") then
-				noclipParts[descendant] = true
-			end
-		end)
-	end
-
-	Toggles.Noclip:OnChanged(function()
-		disconnect("Noclip")
-
-		-- Put collision back on everything that was cleared.
-		for part in pairs(noclipParts) do
-			if part.Parent then
-				part.CanCollide = true
-			end
-		end
-		setNoclipCharacter(nil)
-
-		if not Toggles.Noclip.Value then return end
-
-		track("Noclip", RunService.Stepped:Connect(function()
-			local character = getCharacter()
-			if character ~= noclipCharacter then
-				setNoclipCharacter(character)
-			end
-			for part in pairs(noclipParts) do
-				if part.Parent then
-					if part.CanCollide then
-						part.CanCollide = false
-					end
-				else
-					noclipParts[part] = nil
 				end
 			end
 		end))
