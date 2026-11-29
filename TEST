@@ -3200,7 +3200,7 @@ MiscGroup:AddDropdown("HitSoundSelect", {
 
 MiscGroup:AddDropdown("HitEffectSelect", {
 	Text = "Hit Effect",
-	Values = { "None", "Lightning", "Fire", "Explosion", "Blood", "Black Hole" },
+	Values = { "None", "Lightning", "Fire", "Explosion", "Poison", "Shockwave", "Blood", "Sakura", "Void", "Holy", "Shadow", "Water", "Fireworks", "Meteor", "Rainbow", "Black Hole", "Tornado", "Hearts", "Slash", "Nuke", "Soul" },
 	Default = "None",
 })
 
@@ -3368,7 +3368,7 @@ Xeno_PlayHitEffect = function(hitArgs)
 		-- letting them pile up (which is what heated phones up during fights).
 		TSG_HitFXActive = TSG_HitFXActive or {}
 		table.insert(TSG_HitFXActive, fxFolder)
-		while #TSG_HitFXActive > 6 do
+		while #TSG_HitFXActive > 10 do
 			local oldest = table.remove(TSG_HitFXActive, 1)
 			if oldest and oldest.Parent then oldest:Destroy() end
 		end
@@ -3535,6 +3535,82 @@ Xeno_PlayHitEffect = function(hitArgs)
 				Speed = NumberRange.new(6, 12),
 				SpreadAngle = Vector2.new(180, 180),
 			})
+		elseif selected == "Poison" then
+			emitWindow = 0.6
+			totalLife = 2.4
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(120, 220, 80), Color3.fromRGB(35, 110, 25)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 2),
+					NumberSequenceKeypoint.new(1, 9),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.3),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(1.2, 1.7),
+				Rate = 75,
+				Speed = NumberRange.new(2, 5),
+				SpreadAngle = Vector2.new(60, 60),
+				Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-90, 90),
+				LightEmission = 0.3,
+			})
+		elseif selected == "Shockwave" then
+			emitWindow = 0.2
+			totalLife = 1.1
+
+			local flash = Instance.new("PointLight")
+			flash.Color = Color3.fromRGB(200, 230, 255)
+			flash.Range = 22
+			flash.Brightness = 3
+			flash.Parent = anchor
+
+			-- Ground ring that expands outwards from the impact point.
+			local ring = Instance.new("Part")
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.CanTouch = false
+			ring.CastShadow = false
+			ring.Material = Enum.Material.Neon
+			ring.Color = Color3.fromRGB(190, 225, 255)
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.15, 1, 1)
+			ring.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
+			ring.Parent = fxFolder
+			table.insert(extras, ring)
+
+			task.spawn(function()
+				local grow = 0
+				while grow < 1 and ring.Parent do
+					grow += 0.06
+					local diameter = 1 + grow * 12
+					ring.Size = Vector3.new(0.15, diameter, diameter)
+					ring.Transparency = math.clamp(grow, 0, 1)
+					task.wait(0.02)
+				end
+			end)
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(205, 215, 225), Color3.fromRGB(120, 130, 140)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(1, 6),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.4),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.4, 0.7),
+				Rate = 120,
+				Speed = NumberRange.new(18, 28),
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, -6, 0),
+				LightEmission = 0.3,
+			})
 		elseif selected == "Blood" then
 			emitWindow = 0.1
 			totalLife = 1.2
@@ -3556,6 +3632,298 @@ Xeno_PlayHitEffect = function(hitArgs)
 				SpreadAngle = Vector2.new(180, 180),
 				Acceleration = Vector3.new(0, -60, 0),
 				LightEmission = 0,
+			})
+		elseif selected == "Sakura" then
+			emitWindow = 0.8
+			totalLife = 2.8
+
+			local glow = Instance.new("PointLight")
+			glow.Color = Color3.fromRGB(255, 170, 205)
+			glow.Range = 12
+			glow.Brightness = 1.5
+			glow.Parent = anchor
+			table.insert(extras, glow)
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 200, 225), Color3.fromRGB(255, 130, 180)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.6),
+					NumberSequenceKeypoint.new(1, 0.4),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(1.2, 1.8),
+				Rate = 90,
+				Speed = NumberRange.new(3, 8),
+				SpreadAngle = Vector2.new(180, 180),
+				Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-120, 120),
+				Acceleration = Vector3.new(0, -8, 0),
+				LightEmission = 0.2,
+			})
+		elseif selected == "Void" then
+			emitWindow = 0.5
+			totalLife = 1.8
+
+			local core = Instance.new("PointLight")
+			core.Color = Color3.fromRGB(160, 60, 255)
+			core.Range = 26
+			core.Brightness = 3.5
+			core.Parent = anchor
+			table.insert(extras, core)
+
+			-- Negative speed pulls the particles inwards for an imploding look.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(200, 140, 255), Color3.fromRGB(70, 0, 130)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 4),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.1),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.4, 0.7),
+				Rate = 160,
+				Speed = NumberRange.new(-22, -10),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 1,
+			})
+
+			-- Vertical beam rising out of the impact point.
+			local beam = Instance.new("Part")
+			beam.Anchored = true
+			beam.CanCollide = false
+			beam.CanQuery = false
+			beam.CanTouch = false
+			beam.CastShadow = false
+			beam.Material = Enum.Material.Neon
+			beam.Color = Color3.fromRGB(150, 60, 255)
+			beam.Transparency = 0.35
+			beam.Size = Vector3.new(0.6, 14, 0.6)
+			beam.CFrame = CFrame.new(position + Vector3.new(0, 7, 0))
+			beam.Parent = fxFolder
+			table.insert(extras, beam)
+		elseif selected == "Holy" then
+			emitWindow = 0.4
+			totalLife = 1.8
+
+			local halo = Instance.new("PointLight")
+			halo.Color = Color3.fromRGB(255, 230, 150)
+			halo.Range = 24
+			halo.Brightness = 3.5
+			halo.Parent = anchor
+			table.insert(extras, halo)
+
+			-- Sparkles that drift upwards like a blessing.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 250, 210), Color3.fromRGB(255, 185, 50)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 2.4),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.8, 1.3),
+				Rate = 120,
+				Speed = NumberRange.new(3, 9),
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, 16, 0),
+				LightEmission = 1,
+			})
+
+			-- Pillar of light rising out of the impact.
+			local pillar = Instance.new("Part")
+			pillar.Anchored = true
+			pillar.CanCollide = false
+			pillar.CanQuery = false
+			pillar.CanTouch = false
+			pillar.CastShadow = false
+			pillar.Material = Enum.Material.Neon
+			pillar.Color = Color3.fromRGB(255, 225, 140)
+			pillar.Transparency = 0.45
+			pillar.Size = Vector3.new(1.6, 10, 1.6)
+			pillar.CFrame = CFrame.new(position + Vector3.new(0, 5, 0))
+			pillar.Parent = fxFolder
+			table.insert(extras, pillar)
+		elseif selected == "Shadow" then
+			emitWindow = 0.5
+			totalLife = 1.8
+
+			local drain = Instance.new("PointLight")
+			drain.Color = Color3.fromRGB(95, 25, 160)
+			drain.Range = 20
+			drain.Brightness = 2.2
+			drain.Parent = anchor
+			table.insert(extras, drain)
+
+			-- Negative speed sucks the dark smoke inwards for an imploding look.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(70, 20, 110), Color3.fromRGB(15, 0, 25)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 6),
+					NumberSequenceKeypoint.new(1, 0.5),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.55),
+					NumberSequenceKeypoint.new(1, 0.9),
+				}),
+				Lifetime = NumberRange.new(0.7, 1.1),
+				Rate = 90,
+				Speed = NumberRange.new(-18, -8),
+				SpreadAngle = Vector2.new(180, 180),
+				Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-80, 80),
+			})
+		elseif selected == "Water" then
+			emitWindow = 0.25
+			totalLife = 1.3
+
+			local splash = Instance.new("PointLight")
+			splash.Color = Color3.fromRGB(90, 180, 255)
+			splash.Range = 16
+			splash.Brightness = 1.8
+			splash.Parent = anchor
+			table.insert(extras, splash)
+
+			-- Droplets that arc outwards and fall, like a splash.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(190, 235, 255), Color3.fromRGB(40, 120, 220)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.6),
+					NumberSequenceKeypoint.new(1, 0.2),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.15),
+					NumberSequenceKeypoint.new(1, 0.7),
+				}),
+				Lifetime = NumberRange.new(0.5, 0.9),
+				Rate = 180,
+				Speed = NumberRange.new(16, 30),
+				SpreadAngle = Vector2.new(150, 150),
+				Acceleration = Vector3.new(0, -70, 0),
+				LightEmission = 0.4,
+			})
+		elseif selected == "Fireworks" then
+			emitWindow = 0.12
+			totalLife = 2
+
+			-- One big multicoloured burst that then falls like confetti.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 90, 90)),
+					ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 230, 90)),
+					ColorSequenceKeypoint.new(0.66, Color3.fromRGB(120, 220, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 120, 255)),
+				}),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.8),
+					NumberSequenceKeypoint.new(1, 0.3),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.8, 1.3),
+				Rate = 240,
+				Speed = NumberRange.new(22, 40),
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, -45, 0),
+				LightEmission = 1,
+			})
+		elseif selected == "Meteor" then
+			emitWindow = 0.3
+			totalLife = 1.6
+
+			local impact = Instance.new("PointLight")
+			impact.Color = Color3.fromRGB(255, 120, 40)
+			impact.Range = 30
+			impact.Brightness = 4.5
+			impact.Parent = anchor
+			task.delay(0.25, function()
+				if impact.Parent then impact:Destroy() end
+			end)
+
+			-- Fire streak slamming down into the impact point.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/fire_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 230, 150), Color3.fromRGB(160, 40, 0)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 2.5),
+					NumberSequenceKeypoint.new(1, 5),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.2),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.4, 0.8),
+				Rate = 200,
+				Speed = NumberRange.new(0, 6),
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, -34, 0),
+				LightEmission = 1,
+			})
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(70, 55, 45), Color3.fromRGB(140, 120, 100)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 4),
+					NumberSequenceKeypoint.new(1, 12),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.5),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.9, 1.4),
+				Rate = 80,
+				Speed = NumberRange.new(6, 12),
+				SpreadAngle = Vector2.new(180, 180),
+			})
+		elseif selected == "Rainbow" then
+			emitWindow = 0.3
+			totalLife = 2.2
+
+			local rainbowLight = Instance.new("PointLight")
+			rainbowLight.Color = Color3.fromRGB(255, 180, 255)
+			rainbowLight.Range = 26
+			rainbowLight.Brightness = 3.5
+			rainbowLight.Parent = anchor
+
+			-- Multicoloured burst that arcs out and falls like glitter.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 70, 70)),
+					ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 225, 80)),
+					ColorSequenceKeypoint.new(0.5, Color3.fromRGB(80, 255, 130)),
+					ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80, 190, 255)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(205, 100, 255)),
+				}),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 2),
+					NumberSequenceKeypoint.new(1, 0.4),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.7, 1.2),
+				Rate = 220,
+				Speed = NumberRange.new(14, 30),
+				SpreadAngle = Vector2.new(180, 180),
+				Acceleration = Vector3.new(0, -14, 0),
+				LightEmission = 1,
 			})
 		elseif selected == "Black Hole" then
 			emitWindow = 0.9
@@ -3599,16 +3967,230 @@ Xeno_PlayHitEffect = function(hitArgs)
 				RotSpeed = NumberRange.new(-300, 300),
 				LightEmission = 1,
 			})
+		elseif selected == "Tornado" then
+			emitWindow = 0.9
+			totalLife = 2.8
+
+			-- Translucent funnel the debris spins inside of.
+			local funnel = Instance.new("Part")
+			funnel.Material = Enum.Material.ForceField
+			funnel.Color = Color3.fromRGB(200, 215, 235)
+			funnel.Size = Vector3.new(6, 16, 6)
+			funnel.Transparency = 0.85
+			funnel.Anchored = true
+			funnel.CanCollide = false
+			funnel.CanQuery = false
+			funnel.CastShadow = false
+			funnel.CFrame = CFrame.new(position + Vector3.new(0, 8, 0))
+			funnel.Parent = fxFolder
+			table.insert(extras, funnel)
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(150, 160, 175), Color3.fromRGB(235, 240, 250)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.5),
+					NumberSequenceKeypoint.new(1, 5),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.4),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.7, 1.1),
+				Rate = 140,
+				Speed = NumberRange.new(16, 30),
+				SpreadAngle = Vector2.new(8, 8),
+				RotSpeed = NumberRange.new(-500, 500),
+				Acceleration = Vector3.new(0, 40, 0),
+			})
+		elseif selected == "Hearts" then
+			emitWindow = 0.3
+			totalLife = 2.2
+
+			local love = Instance.new("PointLight")
+			love.Color = Color3.fromRGB(255, 110, 170)
+			love.Range = 22
+			love.Brightness = 3
+			love.Parent = anchor
+
+			-- Floating hearts that drift upward.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 90, 150)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 195, 225)),
+				}),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.4),
+					NumberSequenceKeypoint.new(1, 0.5),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.05),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.9, 1.4),
+				Rate = 110,
+				Speed = NumberRange.new(8, 18),
+				SpreadAngle = Vector2.new(60, 60),
+				Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-120, 120),
+				Acceleration = Vector3.new(0, 12, 0),
+				LightEmission = 0.8,
+			})
+		elseif selected == "Slash" then
+			emitWindow = 0.12
+			totalLife = 0.9
+
+			local flash = Instance.new("PointLight")
+			flash.Color = Color3.fromRGB(255, 255, 255)
+			flash.Range = 22
+			flash.Brightness = 5
+			flash.Parent = anchor
+
+			-- Two crossed neon blades through the impact point.
+			for i = 1, 2 do
+				local blade = Instance.new("Part")
+				blade.Anchored = true
+				blade.CanCollide = false
+				blade.CanQuery = false
+				blade.CastShadow = false
+				blade.Material = Enum.Material.Neon
+				blade.Color = Color3.fromRGB(255, 255, 255)
+				blade.Size = Vector3.new(0.18, 0.18, 10)
+				blade.CFrame = CFrame.new(position) * CFrame.Angles(math.rad(25), math.rad(45 * i), 0)
+				blade.Parent = fxFolder
+				table.insert(extras, blade)
+			end
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 220, 255)),
+				Size = NumberSequence.new(1.2),
+				Transparency = NumberSequence.new(0.1),
+				Lifetime = NumberRange.new(0.2, 0.4),
+				Rate = 120,
+				Speed = NumberRange.new(14, 28),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 1,
+			})
+		elseif selected == "Nuke" then
+			emitWindow = 0.35
+			totalLife = 2.6
+
+			local blast = Instance.new("PointLight")
+			blast.Color = Color3.fromRGB(255, 210, 140)
+			blast.Range = 46
+			blast.Brightness = 6
+			blast.Parent = anchor
+			task.delay(0.5, function()
+				if blast.Parent then blast:Destroy() end
+			end)
+
+			-- Expanding fireball plus the shockwave dust it kicks up.
+			local ball = Instance.new("Part")
+			ball.Shape = Enum.PartType.Ball
+			ball.Material = Enum.Material.Neon
+			ball.Color = Color3.fromRGB(255, 180, 90)
+			ball.Size = Vector3.new(1, 1, 1)
+			ball.Anchored = true
+			ball.CanCollide = false
+			ball.CanQuery = false
+			ball.CastShadow = false
+			ball.CFrame = CFrame.new(position)
+			ball.Parent = fxFolder
+			table.insert(extras, ball)
+			task.spawn(function()
+				for i = 1, 12 do
+					if not ball.Parent then return end
+					local s = 1 + i * 1.9
+					ball.Size = Vector3.new(s, s, s)
+					ball.Transparency = 0.15 + i * 0.06
+					task.wait(0.04)
+				end
+			end)
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/fire_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 240, 170), Color3.fromRGB(170, 45, 0)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 3),
+					NumberSequenceKeypoint.new(1, 9),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.15),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(0.5, 0.9),
+				Rate = 260,
+				Speed = NumberRange.new(10, 34),
+				SpreadAngle = Vector2.new(180, 180),
+				LightEmission = 1,
+			})
+
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/smoke_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(80, 70, 60), Color3.fromRGB(160, 145, 125)),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 5),
+					NumberSequenceKeypoint.new(1, 16),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.55),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(1, 1.6),
+				Rate = 90,
+				Speed = NumberRange.new(8, 18),
+				SpreadAngle = Vector2.new(180, 180),
+			})
+		elseif selected == "Soul" then
+			emitWindow = 0.5
+			totalLife = 2.6
+
+			local eerie = Instance.new("PointLight")
+			eerie.Color = Color3.fromRGB(120, 255, 210)
+			eerie.Range = 28
+			eerie.Brightness = 3.5
+			eerie.Parent = anchor
+			task.delay(0.6, function()
+				if eerie.Parent then eerie:Destroy() end
+			end)
+
+			-- Green wisps that rise slowly and drift, like a soul leaving.
+			addEmitter(anchor, {
+				Texture = "rbxasset://textures/particles/sparkles_main.dds",
+				Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.fromRGB(190, 255, 235)),
+					ColorSequenceKeypoint.new(1, Color3.fromRGB(40, 150, 120)),
+				}),
+				Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.5),
+					NumberSequenceKeypoint.new(1, 3),
+				}),
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0.15),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+				Lifetime = NumberRange.new(1.1, 1.7),
+				Rate = 90,
+				Speed = NumberRange.new(2, 6),
+				SpreadAngle = Vector2.new(40, 40),
+				Rotation = NumberRange.new(0, 360),
+				RotSpeed = NumberRange.new(-60, 60),
+				Acceleration = Vector3.new(0, 9, 0),
+				LightEmission = 1,
+			})
 		end
 
-		-- Dynamic lights are the single biggest per-hit GPU cost on a phone, so
-		-- each effect's PointLights are always dropped now instead of only under
-		-- Boost Performance. The particles themselves are kept.
-		for _, obj in ipairs(fxFolder:GetDescendants()) do
-			if obj:IsA("PointLight") then obj:Destroy() end
-		end
-		for _, obj in ipairs(extras) do
-			if obj:IsA("PointLight") then obj:Destroy() end
+		-- Boost Performance drops the dynamic lights each effect adds: several lit
+		-- up at once is one of the bigger per-hit GPU costs on a phone.
+		if TSG_LowGraphics and TSG_LowGraphics() then
+			for _, obj in ipairs(fxFolder:GetDescendants()) do
+				if obj:IsA("PointLight") then obj:Destroy() end
+			end
+			for _, obj in ipairs(extras) do
+				if obj:IsA("PointLight") then obj:Destroy() end
+			end
 		end
 
 		-- Stop emitting after the window, then let the particles fade out.
@@ -5315,6 +5897,11 @@ MainLeft:AddCheckbox("WalkOnWater", {
 	Default = false,
 })
 
+MainLeft:AddCheckbox("Noclip", {
+	Text = "Noclip",
+	Default = false,
+})
+
 MainLeft:AddCheckbox("FastPickup", {
 	Text = "Auto Pickup",
 	Default = false,
@@ -5368,7 +5955,7 @@ MainLeft:AddSlider("AutoJumpStuds", {
 MainLeft:AddSlider("AutoJumpDelay", {
 	Text = "Auto Jump Delay",
 	Default = 0.25,
-	Min = 0,
+	Min = 0.05,
 	Max = 2,
 	Rounding = 2,
 	Compact = true,
@@ -6281,14 +6868,8 @@ local BossDamageEvent = resolvePath(ReplicatedStorage, "remoteInterface", "chara
 -- Called as handler(previous, ...). Global on purpose: the main chunk is at
 -- Luau's 200-local register limit.
 function TSG_BossHitNamecall(previous, ...)
-	local method = getnamecallmethod()
-	-- Fast bail: this wrapper runs on every method call the game makes, so
-	-- anything that is not a remote call is forwarded straight away.
-	if method ~= "FireServer" and method ~= "InvokeServer" then
-		return previous(...)
-	end
-
 	local self = ...
+	local method = getnamecallmethod()
 
 	if method == "FireServer" and BossDamageEvent and rawequal(self, BossDamageEvent) then
 		if Toggles.NoBossDamage and Toggles.NoBossDamage.Value then
@@ -6296,29 +6877,26 @@ function TSG_BossHitNamecall(previous, ...)
 		end
 	end
 
-	local isMeleeHit = rawequal(self, TSG.MeleePlayerRemote)
-		or rawequal(self, TSG.MeleeAI)
-		or rawequal(self, TSG.MeleeAnimalRemote)
-	if isMeleeHit then
-		-- The feedback runs on its own thread so the hit itself is never held
-		-- up. The handler is a named function rather than a fresh closure so a
-		-- fast weapon does not allocate a new closure on every single hit.
-		task.defer(TSG_DeferredHitFeedback, table.pack(select(2, ...)))
+	if (method == "FireServer" or method == "InvokeServer") then
+		local isMeleeHit = rawequal(self, TSG.MeleePlayerRemote)
+			or rawequal(self, TSG.MeleeAI)
+			or rawequal(self, TSG.MeleeAnimalRemote)
+		if isMeleeHit then
+			local hitArgs = table.pack(select(2, ...))
+			task.defer(function()
+				pcall(function()
+					if Xeno_PlayHitSound then
+						Xeno_PlayHitSound()
+					end
+					if Xeno_PlayHitEffect then
+						Xeno_PlayHitEffect(hitArgs)
+					end
+				end)
+			end)
+		end
 	end
 
 	return previous(...)
-end
-
--- Deferred hit feedback body (see above).
-function TSG_DeferredHitFeedback(hitArgs)
-	pcall(function()
-		if Xeno_PlayHitSound then
-			Xeno_PlayHitSound()
-		end
-		if Xeno_PlayHitEffect then
-			Xeno_PlayHitEffect(hitArgs)
-		end
-	end)
 end
 
 -- True while the hit sound or hit effect would actually do something, so the
@@ -9078,7 +9656,7 @@ do
 	local aimlockTarget = nil
 	local aimlockNextPick = 0
 
-	local function aimlockStep(dt)
+	local function aimlockStep()
 		-- Runs in the water with Water Bypass, and anywhere else while names are
 		-- picked in the Blacklist (then it only locks onto those names). The water
 		-- sample is throttled: isWaterBypassActive() would otherwise fire a
@@ -9128,13 +9706,8 @@ do
 			return
 		end
 
-		-- Frame-rate independent smoothing. A fixed per-frame lerp moved the
-		-- camera further per frame on a high FPS PC than on a low FPS phone, so
-		-- the lock crawled and snapped. Scaling the alpha by dt keeps the exact
-		-- same feel on every device.
 		local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-		local step = math.clamp(dt or 0, 0, 0.1)
-		local lerpFactor = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * step)
+		local lerpFactor = math.clamp(smoothness, 0.01, 1)
 		camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
 	end
 
@@ -9183,28 +9756,6 @@ function isCamlockListActive()
 	return next(list) ~= nil
 end
 
--- The Camlock back-lock drives the camera entirely by hand. The default Roblox
--- camera keeps running its own orbit and wall-clipping raycast every frame even
--- though the lock overwrites the result straight after, and that wasted work is
--- what made the lock feel laggy. While the lock owns the camera it is switched
--- to Scriptable (which stops the default camera) and handed back the moment it
--- stops owning it. The flag makes the hand-back a one-off transition instead of
--- a per-frame property write, and stops it clobbering another camera owner
--- (e.g. Freecam) that was never ours. Globals because the main chunk is already
--- at Luau's 200-local register limit and both the per-frame loop and the
--- toggle-off branch need them.
-camlockOwnsCamera = false
-function camlockReleaseCamera()
-	if not camlockOwnsCamera then return end
-	camlockOwnsCamera = false
-	local cam = workspace.CurrentCamera
-	if cam and cam.CameraType == Enum.CameraType.Scriptable then
-		cam.CameraType = Enum.CameraType.Custom
-		local lh = getHumanoid()
-		if lh then cam.CameraSubject = lh end
-	end
-end
-
 Toggles.Camlock:OnChanged(function()
 	disconnect("Camlock")
 	disconnect("CamlockPlayerAdded")
@@ -9233,17 +9784,6 @@ Toggles.Camlock:OnChanged(function()
 		-- still runs every frame so it stays perfectly smooth.
 		local camlockTarget = nil
 		local camlockNextPick = 0
-
-		-- The back-lock keeps the camera angles as plain numbers and smooths
-		-- only those. The camera position itself is rebuilt rigidly from the
-		-- live character position every frame, so the body can never lag
-		-- behind the camera and slide off the screen. The distance is locked
-		-- in when the lock engages, which is what keeps the view steady
-		-- instead of shaky.
-		local camlockPinYaw = nil
-		local camlockPinPitch = nil
-		local camlockPinDist = nil
-		local camlockPinHeight = nil
 
 		-- Anything water related counts as "in water": swimming, treading on the
 		-- surface, or walking/floating on it. There the camlock must leave the
@@ -9277,75 +9817,11 @@ Toggles.Camlock:OnChanged(function()
 			return camlockWaterCache
 		end
 
-		-- These three helpers used to be re-created inside the RenderStepped
-		-- callback, so three fresh closures were allocated on every single
-		-- frame. They only ever read the current options, so they are built
-		-- once here instead.
-		local function camlockIsSameTeamOnly(p)
-			if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then
-				return true
-			end
-			if LocalPlayer.TeamColor and p.TeamColor and LocalPlayer.TeamColor == p.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then
-				return true
-			end
-			return false
-		end
-
-		local function camlockIsExcludedTeam(p)
-			if not (Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value) then return false end
-			if not p or not p.Team then return false end
-			local teamName = p.Team.Name
-			if not teamName then return false end
-			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value
-			if typeof(excludedTeams) == "table" then
-				for name, selected in pairs(excludedTeams) do
-					if selected == true and name == teamName then
-						return true
-					end
-				end
-			end
-			return false
-		end
-
-		local function camlockTargetValid(p)
-			if not p or p == LocalPlayer then return false end
-			if isCamlockBlacklisted(p) then return false end
-			local c = p.Character
-			if not c then return false end
-			-- Ignoring teammates is built in for Camlock (no checkbox).
-			if camlockIsSameTeamOnly(p) then return false end
-			if camlockIsExcludedTeam(p) then return false end
-			local targetSetting = Options.CamlockTarget and Options.CamlockTarget.Value or "All"
-			if targetSetting ~= "All" and p.Name ~= targetSetting then return false end
-			local otherRoot = c:FindFirstChild("HumanoidRootPart")
-			local otherHum = c:FindFirstChildOfClass("Humanoid")
-			if not (otherRoot and otherHum and otherHum.Health > 0) then return false end
-			return true, otherRoot
-		end
-
-		-- Shared velocity writer. The outline and pull paths used to allocate a
-		-- fresh closure and pcall one on every player (and every frame) they
-		-- touched; pcall with a function reference and arguments does not
-		-- allocate, so the same protection is kept for free.
-		local function camlockSetVelocity(rootPart, newVel)
-			rootPart.AssemblyLinearVelocity = newVel
-		end
-
-		-- The outline push scans every player, so it is throttled instead of
-		-- running on all 60 frames a second.
-		local camlockOutlineNext = 0
-
 		track("Camlock", RunService.RenderStepped:Connect(function(dt)
-			if not isAlive() then
-				camlockReleaseCamera()
-				return
-			end
+			if not isAlive() then return end
 			local root = getRootPart()
 			local hum = getHumanoid()
-			if not root or not hum then
-				camlockReleaseCamera()
-				return
-			end
+			if not root or not hum then return end
 
 			-- In water the camlock only moves the camera. The body is left
 			-- untouched, so it behaves exactly as if the camlock were off.
@@ -9360,7 +9836,6 @@ Toggles.Camlock:OnChanged(function()
 			if isWaterBypassActive(inWater) then
 				camlockTarget = nil
 				hum.AutoRotate = true
-				camlockReleaseCamera()
 				return
 			end
 
@@ -9370,13 +9845,56 @@ Toggles.Camlock:OnChanged(function()
 			if AimlockTargetPlayer then
 				camlockTarget = nil
 				hum.AutoRotate = true
-				camlockReleaseCamera()
 				return
 			end
 
 			local maxDist = Options.CamlockStuds and Options.CamlockStuds.Value or 20
 			local myPos = root.Position
+			local targetSetting = Options.CamlockTarget and Options.CamlockTarget.Value or "All"
 			local camlockPriority = (Options.CamlockPriority and Options.CamlockPriority.Value) or "Normal"
+			-- Ignoring teammates is built in for Camlock (no checkbox).
+			local ignoreTeam = true
+			local ignoreAlly = Toggles.CamlockIgnoreAlly and Toggles.CamlockIgnoreAlly.Value
+			local excludedTeams = Options.CamlockIgnoreTeams and Options.CamlockIgnoreTeams.Value or {}
+
+			local function isExcludedTeam(p)
+				if not ignoreAlly then return false end
+				if not p or not p.Team then return false end
+				local teamName = p.Team.Name
+				if not teamName then return false end
+				if typeof(excludedTeams) == "table" then
+					for name, selected in pairs(excludedTeams) do
+						if selected == true and name == teamName then
+							return true
+						end
+					end
+				end
+				return false
+			end
+
+			local function isSameTeamOnly(p)
+				if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then
+					return true
+				end
+				if LocalPlayer.TeamColor and p.TeamColor and LocalPlayer.TeamColor == p.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then
+					return true
+				end
+				return false
+			end
+
+			local function camlockTargetValid(p)
+				if not p or p == LocalPlayer then return false end
+				if isCamlockBlacklisted(p) then return false end
+				local c = p.Character
+				if not c then return false end
+				if ignoreTeam and isSameTeamOnly(p) then return false end
+				if isExcludedTeam(p) then return false end
+				if targetSetting ~= "All" and p.Name ~= targetSetting then return false end
+				local otherRoot = c:FindFirstChild("HumanoidRootPart")
+				local otherHum = c:FindFirstChildOfClass("Humanoid")
+				if not (otherRoot and otherHum and otherHum.Health > 0) then return false end
+				return true, otherRoot
+			end
 
 			-- Drop a cached target that died, left, or walked out of range.
 			if camlockTarget then
@@ -9434,16 +9952,11 @@ Toggles.Camlock:OnChanged(function()
 			local outlineActive = (Toggles.Outline and Toggles.Outline.Value) or (Toggles.Cutline and Toggles.Cutline.Value)
 			local minOutlineStuds = (Options.OutlineStuds and Options.OutlineStuds.Value) or (Options.CutlineStuds and Options.CutlineStuds.Value) or 7
 
-			-- This scan touches every player, so it is throttled to ~12 times a
-			-- second instead of on all 60 frames; the correction is a velocity
-			-- clamp, so the lower rate is not noticeable.
-			local camlockOutlineNow = os.clock()
-			if outlineActive and not inWater and camlockOutlineNow >= camlockOutlineNext then
-				camlockOutlineNext = camlockOutlineNow + 0.08
+			if outlineActive and not inWater then
 				local outlineTargetSetting = (Options.OutlineTarget and Options.OutlineTarget.Value) or "All"
 				for _, otherPlayer in ipairs(camlockPlayers) do
 					if otherPlayer ~= LocalPlayer and otherPlayer.Character then
-						if not camlockIsSameTeamOnly(otherPlayer) and not camlockIsExcludedTeam(otherPlayer) then
+						if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) then
 							local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
 							local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if otherRoot and otherHum and otherHum.Health > 0 then
@@ -9469,17 +9982,21 @@ Toggles.Camlock:OnChanged(function()
 											otherPos.Z + pushDir.Z * minOutlineStuds
 										)
 
-										local vel = root.AssemblyLinearVelocity or root.Velocity
-										if vel then
-											local moveTowards = vel.X * (-pushDir.X) + vel.Z * (-pushDir.Z)
-											if moveTowards > 0 then
-												pcall(camlockSetVelocity, root, Vector3.new(
-													vel.X + pushDir.X * moveTowards,
-													vel.Y,
-													vel.Z + pushDir.Z * moveTowards
-												))
+										pcall(function()
+											local vel = root.AssemblyLinearVelocity or root.Velocity
+											if vel then
+												local moveTowards = vel.X * (-pushDir.X) + vel.Z * (-pushDir.Z)
+												if moveTowards > 0 then
+													local correctedVel = Vector3.new(
+														vel.X - (-pushDir.X * moveTowards),
+														vel.Y,
+														vel.Z - (-pushDir.Z * moveTowards)
+													)
+													root.AssemblyLinearVelocity = correctedVel
+													root.Velocity = correctedVel
+												end
 											end
-										end
+										end)
 									end
 								end
 							end
@@ -9526,33 +10043,39 @@ Toggles.Camlock:OnChanged(function()
 							myPos.Z + pullDir.Z * pullStep
 						)
 
-						local maxVelAllowed = math.max(0, (currentDist - stopBoundary)) / 0.016
-						local safeVelMag = math.min(velMag, maxVelAllowed)
-						local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
-						local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
-						local curTowards = flatCur:Dot(pullDir)
-						local deltaTowards = math.max(curTowards, safeVelMag) - curTowards
-						local newFlat = flatCur + pullDir * deltaTowards
-						pcall(camlockSetVelocity, root, Vector3.new(newFlat.X, curVel.Y, newFlat.Z))
+						pcall(function()
+							local maxVelAllowed = math.max(0, (currentDist - stopBoundary)) / 0.016
+							local safeVelMag = math.min(velMag, maxVelAllowed)
+							local pullVel = pullDir * safeVelMag
+							local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+							local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+							local curTowards = flatCur:Dot(pullDir)
+							local desiredTowards = math.max(curTowards, safeVelMag)
+							local deltaTowards = desiredTowards - curTowards
+							local newFlat = flatCur + pullDir * deltaTowards
+							local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
+							root.AssemblyLinearVelocity = newVel
+							root.Velocity = newVel
+						end)
 					elseif currentDist <= stopBoundary and pullDir.Magnitude > 0 then
-						local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
-						local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
-						local curTowards = flatCur:Dot(pullDir)
-						if curTowards > 0 then
-							local newFlat = flatCur - pullDir * curTowards
-							pcall(camlockSetVelocity, root, Vector3.new(newFlat.X, curVel.Y, newFlat.Z))
-						end
+						pcall(function()
+							local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+							local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+							local curTowards = flatCur:Dot(pullDir)
+							if curTowards > 0 then
+								local newFlat = flatCur - pullDir * curTowards
+								local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
+								root.AssemblyLinearVelocity = newVel
+								root.Velocity = newVel
+							end
+						end)
 					end
 				end
 			end
 
 			if closestPlayer then
-				if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
-					UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-				end
-				if UserInputService.MouseIconEnabled then
-					UserInputService.MouseIconEnabled = false
-				end
+				UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+				UserInputService.MouseIconEnabled = false
 
 				local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
 				if targetRoot then
@@ -9584,127 +10107,54 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- True Camera Interpolation (Smooth Lerp)
+					-- True Camera Interpolation (Smooth Lerp). In water this always
+					-- runs, since the body can't be turned to aim anymore.
 					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
 						local camera = workspace.CurrentCamera
 						if camera then
-							-- Switching the default camera off while the lock owns it
-							-- is what removes the per-frame fight (and its wall-clipping
-							-- raycast) that made the lock feel laggy. The read-back check
-							-- keeps it a transition (and re-asserts it if the game
-							-- switched the camera back, e.g. on respawn), not a
-							-- per-frame property write.
-							if camera.CameraType ~= Enum.CameraType.Scriptable then
-								camera.CameraType = Enum.CameraType.Scriptable
-								camera.CameraSubject = nil
-							end
-							camlockOwnsCamera = true
 							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
 							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
 							if aimPart then
+								local aimPos = aimPart.Position
+								-- Aim Prediction is built in (2) and Vertical Offset is 0,
+								-- so neither is exposed as a slider anymore.
+								local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+								aimPos = aimPos + (targetVel * 0.2)
+								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								-- Back view (always on): the camera sits rigidly
-								-- behind the character's back and looks the same way
-								-- the character faces, so the body stays pinned in the
-								-- middle of the screen no matter how far either of you
-								-- moves. The body already turns to face the target, so
-								-- the enemy stays in front of you without the camera
-								-- swinging around on its own.
-								--
-								-- Everything that feeds the camera is deliberately kept
-								-- steady so the view does not shake:
-								--   * the distance is locked in when the lock engages
-								--     (sampling it every frame made the camera bob as
-								--     the character moved),
-								--   * the yaw is taken straight from the body, which is
-								--     already smoothed by the body turn, and the pitch
-								--     is the player's own and swings the camera up and
-								--     over the head, like a normal third-person camera.
+								-- In water the lock is a pure aimbot: the camera follows the
+								-- target on both axes, so Free Pitch is ignored there.
+								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater then
+									-- Allow Look Down: interpolate only the yaw (horizontal aim) toward
+									-- the target so the player keeps full vertical (pitch) control
+									local curCF = camera.CFrame
+									local look = curCF.LookVector
+									local curYaw = math.atan2(-look.X, -look.Z)
+									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
 
-								-- Horizontal direction the character is facing.
-								local look = root.CFrame.LookVector
-								local dirX, dirZ = look.X, look.Z
-								local dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
-								if dirLen < 0.0001 then
-									local camLook = camera.CFrame.LookVector
-									dirX, dirZ = camLook.X, camLook.Z
-									dirLen = math.sqrt(dirX * dirX + dirZ * dirZ)
-									if dirLen < 0.0001 then dirX, dirZ, dirLen = 0, -1, 1 end
+									local toTarget = aimPos - curCF.Position
+									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+									if flatDir.Magnitude > 0.001 then
+										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
+										local newYaw = curYaw + (yawDelta * lerpFactor)
+										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
+									end
+								else
+									-- Default lock: the camera fully follows the target (pitch included)
+									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
+									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
 								end
-								dirX, dirZ = dirX / dirLen, dirZ / dirLen
-
-								-- Yaw that makes the camera look along (dirX, dirZ).
-								local desiredYaw = math.atan2(-dirX, -dirZ)
-
-								if camlockPinYaw == nil then
-									-- Engaging the lock: start from where the camera is
-									-- now and freeze the current zoom, so the view stays
-									-- put instead of snapping or bobbing.
-									camlockPinYaw = desiredYaw
-									local camLook = camera.CFrame.LookVector
-									camlockPinPitch = math.asin(math.clamp(camLook.Y, -0.99, 0.99))
-									local offset = camera.CFrame.Position - root.Position
-									local rawDist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
-									camlockPinDist = math.max(rawDist, 6)
-									camlockPinHeight = math.clamp(offset.Y, 1, 3)
-								end
-
-								-- Up/down pull from the player's own look input. The
-								-- camera is fully scripted here, so the pitch has to be
-								-- accumulated by hand instead of read back from the
-								-- camera (reading it back froze the screen in place).
-								local mouseDelta = UserInputService:GetMouseDelta()
-								camlockPinPitch = math.clamp(camlockPinPitch - mouseDelta.Y * 0.0040, math.rad(-80), math.rad(80))
-
-								-- Zoom in/out with the scroll wheel. The default camera's
-								-- zoom is overridden by the lock, so the wheel has to be
-								-- applied to the orbit distance by hand.
-								local wheel = UserInputService:GetMouseWheel()
-								if wheel ~= 0 then
-									camlockPinDist = math.clamp(camlockPinDist - wheel * 2, 4, 40)
-								end
-
-								-- Glue the camera straight behind the back. The body's
-								-- own turn is already smoothed, so following it exactly
-								-- keeps the camera locked to the character's back instead
-								-- of trailing behind it with a second layer of lag.
-								camlockPinYaw = desiredYaw
-
-								-- Orbit the pivot at the character's head. The camera
-								-- sits opposite the look direction, so pitching down
-								-- lifts it up and over the head and you see the top of
-								-- the character's head, exactly like a normal camera.
-								local cosP = math.cos(camlockPinPitch)
-								local sinP = math.sin(camlockPinPitch)
-								local lookDir = Vector3.new(-math.sin(camlockPinYaw) * cosP, sinP, -math.cos(camlockPinYaw) * cosP)
-								local pivot = root.Position + Vector3.new(0, camlockPinHeight, 0)
-								local camPos = pivot - lookDir * camlockPinDist
-								camera.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
 							end
 						end
-					else
-						-- Camera Lock is off (or we do not own the camera): hand
-						-- it back instead of leaving it frozen.
-						camlockReleaseCamera()
 					end
 				end
 			else
-				-- No target: drop the smoothed angles so the next lock starts
-				-- from wherever the camera is then, instead of swinging from the
-				-- last fight's direction.
-				camlockPinYaw, camlockPinPitch = nil, nil
-				camlockPinDist, camlockPinHeight = nil, nil
-				camlockReleaseCamera()
 				-- In water the shiftlock is kept even with no target: the mouse stays
 				-- locked to the centre, while the body is left completely free.
-				local wantBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
-				if UserInputService.MouseBehavior ~= wantBehavior then
-					UserInputService.MouseBehavior = wantBehavior
-				end
-				local wantIcon = not inWater
-				if UserInputService.MouseIconEnabled ~= wantIcon then
-					UserInputService.MouseIconEnabled = wantIcon
-				end
+				UserInputService.MouseBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+				UserInputService.MouseIconEnabled = not inWater
 				hum.AutoRotate = true
 				if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
 					root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
@@ -9712,7 +10162,6 @@ Toggles.Camlock:OnChanged(function()
 			end
 		end))
 	else
-		camlockReleaseCamera()
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
 		local hum = getHumanoid()
@@ -9919,7 +10368,7 @@ local function applySpearSwordSlot(slot)
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
-			Options.OutlineStuds:SetValue(3)
+			Options.OutlineStuds:SetValue(1)
 		end
 	end
 end
@@ -11489,6 +11938,67 @@ do
 					waterPlatform.CFrame = CFrame.new(pos.X, waterHeight + 0.5, pos.Z)
 				else
 					waterPlatform.Position = Vector3.new(0, -500, 0)
+				end
+			end
+		end))
+	end)
+end
+
+-- Noclip (ported from the old uriel script): clears CanCollide on the character
+-- so you can walk through walls. The character's parts are cached and the pass
+-- only touches those parts instead of running GetDescendants() on the whole
+-- character every physics step, which is what made the old version heat up a
+-- phone. Respawns rebuild the cache automatically.
+do
+	local noclipParts = {}
+	local noclipCharacter = nil
+	local noclipAddedConn = nil
+
+	local function setNoclipCharacter(character)
+		if noclipAddedConn then
+			noclipAddedConn:Disconnect()
+			noclipAddedConn = nil
+		end
+		table.clear(noclipParts)
+		noclipCharacter = character
+		if not character then return end
+		for _, descendant in ipairs(character:GetDescendants()) do
+			if descendant:IsA("BasePart") then
+				noclipParts[descendant] = true
+			end
+		end
+		noclipAddedConn = character.DescendantAdded:Connect(function(descendant)
+			if descendant:IsA("BasePart") then
+				noclipParts[descendant] = true
+			end
+		end)
+	end
+
+	Toggles.Noclip:OnChanged(function()
+		disconnect("Noclip")
+
+		-- Put collision back on everything that was cleared.
+		for part in pairs(noclipParts) do
+			if part.Parent then
+				part.CanCollide = true
+			end
+		end
+		setNoclipCharacter(nil)
+
+		if not Toggles.Noclip.Value then return end
+
+		track("Noclip", RunService.Stepped:Connect(function()
+			local character = getCharacter()
+			if character ~= noclipCharacter then
+				setNoclipCharacter(character)
+			end
+			for part in pairs(noclipParts) do
+				if part.Parent then
+					if part.CanCollide then
+						part.CanCollide = false
+					end
+				else
+					noclipParts[part] = nil
 				end
 			end
 		end))
