@@ -9533,20 +9533,17 @@ Toggles.Camlock:OnChanged(function()
 								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
 								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value then
-									-- Allow Look Down: interpolate only the yaw (horizontal aim) toward
-									-- the target so the player keeps full vertical (pitch) control
+									-- Allow Look Down: hard-lock the horizontal aim (yaw) straight to
+									-- the target so the mouse cannot turn the view left or right at
+									-- all, while the camera's own pitch is kept so up/down stays free
 									local curCF = camera.CFrame
-									local look = curCF.LookVector
-									local curYaw = math.atan2(-look.X, -look.Z)
-									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
+									local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
 
 									local toTarget = aimPos - curCF.Position
 									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
 									if flatDir.Magnitude > 0.001 then
 										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
-										local newYaw = curYaw + (yawDelta * lerpFactor)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
+										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, targetYaw, 0)
 									end
 								else
 									-- Default lock: the camera fully follows the target (pitch included)
