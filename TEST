@@ -6881,6 +6881,13 @@ CombatCamlockConfig:AddDropdown("CamlockAimPart", {
 	Default = "Head",
 })
 
+-- Pin Down: holds the camera directly behind the character's back so the body
+-- stays pinned on the screen. Off restores the plain aim-at-the-target lock.
+CombatCamlockConfig:AddCheckbox("PinDown", {
+	Text = "Pin Down",
+	Default = true,
+})
+
 CombatCamlockConfig:AddDropdown("CamlockPriority", {
 	Text = "Target Priority",
 	Values = {"Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair"},
@@ -7687,6 +7694,14 @@ updatePVPModulesVisibility = function()
 		Options.CamlockAimPart.Visible = showAimPart
 		if Options.CamlockAimPart.Holder then
 			Options.CamlockAimPart.Holder.Visible = showAimPart
+		end
+	end
+	if Toggles.PinDown then
+		if Toggles.PinDown.Visible ~= nil then
+			Toggles.PinDown.Visible = showAimPart
+		end
+		if Toggles.PinDown.Holder then
+			Toggles.PinDown.Holder.Visible = showAimPart
 		end
 	end
 	if Toggles.CamlockSlotSystem then
@@ -9556,34 +9571,37 @@ Toggles.Camlock:OnChanged(function()
 								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
 								local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								-- Keep the character centred: orbit the camera directly behind
-								-- the character (facing the target) at its current distance and
-								-- height, then look straight at it. The old code pivoted the
-								-- camera in place at the target, which swung your own body off
-								-- the frame once the target was close.
-								local charPos = root.Position
-								local toTarget = aimPos - charPos
-								local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-								local yaw
-								if flatDir.Magnitude > 0.001 then
-									flatDir = flatDir.Unit
-									yaw = math.atan2(-flatDir.X, -flatDir.Z)
-								else
+								if Toggles.PinDown and Toggles.PinDown.Value then
+									-- Pin Down: sit the camera directly behind the character's
+									-- back and look the same way the character faces, so the
+									-- body stays pinned on the screen. The player's own up/down
+									-- pitch and zoom are kept, so the screen can still be pulled
+									-- up and down instead of being frozen.
+									local camLook = camera.CFrame.LookVector
 									local look = root.CFrame.LookVector
-									yaw = math.atan2(-look.X, -look.Z)
-								end
+									local flatFwd = Vector3.new(look.X, 0, look.Z)
+									if flatFwd.Magnitude < 0.001 then
+										flatFwd = Vector3.new(-camLook.X, 0, -camLook.Z)
+									end
+									flatFwd = flatFwd.Magnitude > 0.001 and flatFwd.Unit or Vector3.new(0, 0, 1)
 
-								local offset = camera.CFrame.Position - charPos
-								local dist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
-								local height = offset.Y
+									local offset = camera.CFrame.Position - root.Position
+									local dist = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
+									local height = offset.Y
+									if dist < 1 then
+										-- First person: pull the camera back so the back is
+										-- visible rather than sitting on the head.
+										dist, height = 10, 2
+									end
 
-								if dist < 1 then
-									-- Camera is parked on the character (first person): there is
-									-- no third-person offset to orbit, so just aim in place.
-									camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), lerpFactor)
+									local pitch = math.asin(math.clamp(camLook.Y, -1, 1))
+									local cosPitch = math.cos(pitch)
+									local desiredPos = root.Position + Vector3.new(-flatFwd.X * dist, height, -flatFwd.Z * dist)
+									local lookDir = Vector3.new(flatFwd.X * cosPitch, math.sin(pitch), flatFwd.Z * cosPitch)
+									camera.CFrame = camera.CFrame:Lerp(CFrame.lookAt(desiredPos, desiredPos + lookDir), lerpFactor)
 								else
-									local desiredPos = charPos + Vector3.new(math.sin(yaw) * dist, height, math.cos(yaw) * dist)
-									camera.CFrame = camera.CFrame:Lerp(CFrame.new(desiredPos, charPos), lerpFactor)
+									-- Not pinned: the plain aim-at-the-target camera lock.
+									camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), lerpFactor)
 								end
 							end
 						end
