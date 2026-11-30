@@ -10801,8 +10801,14 @@ function SilentAimHK.sync()
 			end
 			-- Same idea for the mouse guard: keep the "weapon in hand" sample up to
 			-- date here so the mouse interception below never has to do item-data
-			-- lookups while the game is reading Mouse.Target.
-			SilentAimHK.HeldWeapon = IsHoldingWeapon()
+			-- lookups while the game is reading Mouse.Target. IsHoldingWeapon()
+			-- hits the item database and runs string.find, so it is only recomputed
+			-- when the equipped tool id actually changes.
+			local heldId = GetHeldToolId()
+			if heldId ~= SilentAimHK.HeldWeaponId then
+				SilentAimHK.HeldWeaponId = heldId
+				SilentAimHK.HeldWeapon = IsHoldingWeapon()
+			end
 			-- Slot System sample, also refreshed off the hook's stack. With the
 			-- Slot System off this is simply true, so silent aim is unrestricted.
 			SilentAimHK.SlotAllowed = (not (Toggles.SAHKSlotSystem and Toggles.SAHKSlotSystem.Value))
@@ -11659,8 +11665,9 @@ Options.FastPVPDirection:OnChanged(function()
 
 	track("FastPVP", RunService.Heartbeat:Connect(function()
 		local character = getCharacter()
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		-- Reuse the cached root/humanoid instead of two engine lookups per frame.
+		local root = getRootPart()
+		local humanoid = getHumanoid()
 		if root and humanoid then
 			local isSwimming = humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater")
 			if isSwimming then
@@ -15719,6 +15726,7 @@ local function getOrCreateESP(player)
 			character = character,
 			root = root,
 			hum = hum,
+			head = character:FindFirstChild("Head"),
 			nameLabel = nameLabel,
 			distLabel = distLabel,
 			healthBg = healthBg,
@@ -15738,6 +15746,7 @@ local function getOrCreateESP(player)
 	else
 		entry.root = root
 		entry.hum = hum
+		entry.head = character:FindFirstChild("Head")
 		if entry.billboard and entry.billboard.Adornee ~= root then
 			entry.billboard.Adornee = root
 		end
@@ -15815,7 +15824,13 @@ local function updateAllESP()
 					if entry.box then
 						local rootPos, onScreen = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position)
 						if onScreen then
-							local head = entry.character:FindFirstChild("Head")
+							-- Cache the Head part: this ran a FindFirstChild for every
+							-- player on every ESP tick. It only changes on respawn.
+							local head = entry.head
+							if not head or not head.Parent then
+								head = entry.character:FindFirstChild("Head")
+								entry.head = head
+							end
 							local headPos = head and workspace.CurrentCamera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)) or Vector3.new(rootPos.X, rootPos.Y - 20, 0)
 							local legPos = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
 							local height = math.abs(headPos.Y - legPos.Y)
@@ -16044,10 +16059,19 @@ do
 
 		for _, player in ipairs(TSG_PlayerList) do
 			if player ~= LocalPlayer then
-				local char = player.Character
-				local root = char and char:FindFirstChild("HumanoidRootPart")
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local entry = speedESPs[player]
+				local char = player.Character
+				-- Reuse the cached character/root/hum while the same character is
+				-- alive: this used to run two FindFirstChild calls per player on
+				-- every tick just to discover nothing had changed.
+				local root, hum
+				if entry and entry.char == char and entry.root and entry.root.Parent then
+					root = entry.root
+					hum = entry.hum
+				else
+					root = char and char:FindFirstChild("HumanoidRootPart")
+					hum = char and char:FindFirstChildOfClass("Humanoid")
+				end
 
 				if not root or not hum or hum.Health <= 0 or not char.Parent then
 					if entry and entry.billboard.Enabled then
@@ -16060,6 +16084,9 @@ do
 						destroySpeedEntry(player)
 						entry = createSpeedEntry(player, root)
 					end
+					entry.char = char
+					entry.root = root
+					entry.hum = hum
 
 					local dist = myPos and (root.Position - myPos).Magnitude or 0
 					local inRange = dist <= maxDist
