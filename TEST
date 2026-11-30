@@ -3198,31 +3198,6 @@ MiscGroup:AddDropdown("HitSoundSelect", {
 	Default = "None",
 })
 
-MiscGroup:AddDropdown("HitEffectSelect", {
-	Text = "Hit Effect",
-	Values = { "None", "Lightning", "Fire", "Explosion", "Blood", "Slash" },
-	Default = "None",
-})
-
--- The hit effects are particle based, so "Remove Particles" would hide them.
--- While an effect is selected that toggle is forced (and kept) off.
-function isHitEffectActive()
-	local selected = Options.HitEffectSelect and Options.HitEffectSelect.Value
-	return selected ~= nil and selected ~= "None"
-end
-
-Options.HitEffectSelect:OnChanged(function(value)
-	if value and value ~= "None" and Toggles.RemoveParticles and Toggles.RemoveParticles.Value then
-		Toggles.RemoveParticles:SetValue(false)
-		Library:Notify({
-			Title = "Hit Effect",
-			Description = "Remove Particles turned off so you can see the effect.",
-			Time = 3,
-		})
-	end
-	TSG_SyncBossHitHook()
-end)
-
 -- The hit sound lives behind the shared boss/hit __namecall wrapper, so these
 -- two only need to keep that wrapper installed while a sound is actually picked.
 Toggles.HitSound:OnChanged(function()
@@ -3293,339 +3268,6 @@ Xeno_PlayHitSound = function()
 		end
 		sound.Ended:Connect(cleanup)
 		task.delay(6, cleanup)
-	end)
-end
-
--- Hit effect: a short-lived cosmetic burst where the melee hit landed.
--- Declared as a global on purpose (the main chunk is at Luau's 200-local limit).
-Xeno_PlayHitEffect = function(hitArgs)
-	pcall(function()
-		local selected = Options.HitEffectSelect and Options.HitEffectSelect.Value
-		if not selected or selected == "None" then return end
-
-		-- Cap the spawn rate so a fast kill-aura can't pile up effect folders.
-		local now = tick()
-		if now - (XenoHitEffectLast or 0) < 0.08 then return end
-		XenoHitEffectLast = now
-
-		local character = getCharacter()
-		local selfRoot = character and character:FindFirstChild("HumanoidRootPart")
-
-		-- Find where the hit landed. Player hits carry the target (a Player or a
-		-- character model) as the second argument; otherwise fall back to the
-		-- nearest other player, then to the local character. Keep the target's
-		-- body part so effects like Fire can cling to it.
-		local position
-		local targetRoot
-		local arg = hitArgs and hitArgs[2]
-		if typeof(arg) == "Instance" then
-			local char = arg
-			if arg:IsA("Player") then
-				char = arg.Character
-			end
-			if char then
-				local root = char:FindFirstChild("HumanoidRootPart")
-					or char.PrimaryPart
-					or char:FindFirstChildWhichIsA("BasePart")
-				if root then
-					position = root.Position
-					targetRoot = root
-				end
-			end
-		end
-
-		if not position and selfRoot then
-			local closest, closestDist
-			for _, p in ipairs(AimlockPlayers or TSG_PlayerList) do
-				if p ~= LocalPlayer and p.Character then
-					local r = p.Character:FindFirstChild("HumanoidRootPart")
-					if r then
-						local dist = (r.Position - selfRoot.Position).Magnitude
-						if dist <= 30 and (not closestDist or dist < closestDist) then
-							closest, closestDist = r, dist
-						end
-					end
-				end
-			end
-			if closest then
-				position = closest.Position
-				targetRoot = closest
-			else
-				position = selfRoot.Position
-				targetRoot = selfRoot
-			end
-		end
-
-		if not position then return end
-
-		local fxFolder = Instance.new("Folder")
-		fxFolder.Name = "XenoHitFX"
-		fxFolder.Parent = workspace
-
-		-- Keep only a handful of bursts alive at once. A fast weapon can spawn these
-		-- ~12 times a second and each one brings a folder, a part and several
-		-- emitters, so the oldest is dropped once the cap is reached instead of
-		-- letting them pile up (which is what heated phones up during fights).
-		TSG_HitFXActive = TSG_HitFXActive or {}
-		table.insert(TSG_HitFXActive, fxFolder)
-		while #TSG_HitFXActive > 10 do
-			local oldest = table.remove(TSG_HitFXActive, 1)
-			if oldest and oldest.Parent then oldest:Destroy() end
-		end
-
-		local anchor = Instance.new("Part")
-		anchor.Name = "XenoFXAnchor"
-		anchor.Anchored = true
-		anchor.CanCollide = false
-		anchor.CanQuery = false
-		anchor.CanTouch = false
-		anchor.CastShadow = false
-		anchor.Transparency = 1
-		anchor.Size = Vector3.new(0.1, 0.1, 0.1)
-		anchor.CFrame = CFrame.new(position)
-		anchor.Parent = fxFolder
-
-		local emitters = {}
-		local extras = {}
-		local function addEmitter(parent, props)
-			local pe = Instance.new("ParticleEmitter")
-			for key, value in pairs(props) do
-				pe[key] = value
-			end
-			pe.Parent = parent or anchor
-			table.insert(emitters, pe)
-			return pe
-		end
-
-		-- emitWindow = how long particles keep spawning; totalLife = cleanup time.
-		local emitWindow = 0.25
-		local totalLife = 1.6
-
-		if selected == "Lightning" then
-			emitWindow = 0.2
-			totalLife = 0.7
-
-			local flash = Instance.new("PointLight")
-			flash.Color = Color3.fromRGB(180, 220, 255)
-			flash.Range = 24
-			flash.Brightness = 4
-			flash.Parent = anchor
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(200, 230, 255)),
-				Size = NumberSequence.new(1.4),
-				Transparency = NumberSequence.new(0.1),
-				Lifetime = NumberRange.new(0.3),
-				Rate = 70,
-				Speed = NumberRange.new(8, 16),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-
-			-- Jagged bolt drawn from above the target down onto it.
-			local points = { position + Vector3.new(0, 9, 0) }
-			local segments = 6
-			for i = 1, segments - 1 do
-				local t = i / segments
-				local base = position + Vector3.new(0, 9, 0) * (1 - t)
-				local jitter = (1 - t) * 2.2
-				points[#points + 1] = base + Vector3.new(
-					(math.random() - 0.5) * jitter,
-					0,
-					(math.random() - 0.5) * jitter
-				)
-			end
-			points[#points + 1] = position + Vector3.new(0, 1, 0)
-
-			for i = 1, #points - 1 do
-				local fromPos = points[i]
-				local toPos = points[i + 1]
-				local delta = toPos - fromPos
-				local bolt = Instance.new("Part")
-				bolt.Anchored = true
-				bolt.CanCollide = false
-				bolt.CanQuery = false
-				bolt.CastShadow = false
-				bolt.Material = Enum.Material.Neon
-				bolt.Color = Color3.fromRGB(170, 220, 255)
-				bolt.Size = Vector3.new(0.2, 0.2, delta.Magnitude)
-				bolt.CFrame = CFrame.lookAt(fromPos + delta * 0.5, toPos)
-				bolt.Parent = fxFolder
-			end
-		elseif selected == "Fire" then
-			-- Big flames that cling to the target's body for ~1 second.
-			emitWindow = 1
-			totalLife = 1.4
-			local attach = (targetRoot and targetRoot.Parent) and targetRoot or anchor
-
-			local burn = Instance.new("PointLight")
-			burn.Color = Color3.fromRGB(255, 140, 40)
-			burn.Range = 18
-			burn.Brightness = 2.5
-			burn.Parent = attach
-			table.insert(extras, burn)
-
-			addEmitter(attach, {
-				Texture = "rbxasset://textures/particles/fire_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 210, 80), Color3.fromRGB(255, 60, 0)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 5),
-					NumberSequenceKeypoint.new(1, 1.5),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.15),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.6, 1),
-				Rate = 90,
-				Speed = NumberRange.new(5, 9),
-				SpreadAngle = Vector2.new(30, 30),
-				LightEmission = 0.8,
-			})
-		elseif selected == "Explosion" then
-			emitWindow = 0.15
-			totalLife = 1.5
-
-			local flash = Instance.new("PointLight")
-			flash.Color = Color3.fromRGB(255, 170, 60)
-			flash.Range = 32
-			flash.Brightness = 5
-			flash.Parent = anchor
-			task.delay(0.2, function()
-				if flash.Parent then flash:Destroy() end
-			end)
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/fire_main.dds",
-				Color = ColorSequence.new({
-					ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 160)),
-					ColorSequenceKeypoint.new(0.4, Color3.fromRGB(255, 150, 30)),
-					ColorSequenceKeypoint.new(1, Color3.fromRGB(120, 40, 0)),
-				}),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(0.3, 9),
-					NumberSequenceKeypoint.new(1, 2),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.1),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.45, 0.75),
-				Rate = 220,
-				Speed = NumberRange.new(14, 30),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(60, 60, 60), Color3.fromRGB(130, 130, 130)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 3),
-					NumberSequenceKeypoint.new(1, 10),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.5),
-					NumberSequenceKeypoint.new(1, 1),
-				}),
-				Lifetime = NumberRange.new(0.8, 1.2),
-				Rate = 90,
-				Speed = NumberRange.new(6, 12),
-				SpreadAngle = Vector2.new(180, 180),
-			})
-		elseif selected == "Blood" then
-			emitWindow = 0.1
-			totalLife = 1.2
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/smoke_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(150, 12, 12), Color3.fromRGB(70, 0, 0)),
-				Size = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1.4),
-					NumberSequenceKeypoint.new(1, 0.2),
-				}),
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0.1),
-					NumberSequenceKeypoint.new(1, 0.6),
-				}),
-				Lifetime = NumberRange.new(0.4, 0.8),
-				Rate = 170,
-				Speed = NumberRange.new(14, 26),
-				SpreadAngle = Vector2.new(180, 180),
-				Acceleration = Vector3.new(0, -60, 0),
-				LightEmission = 0,
-			})
-		elseif selected == "Slash" then
-			emitWindow = 0.12
-			totalLife = 0.9
-
-			local flash = Instance.new("PointLight")
-			flash.Color = Color3.fromRGB(255, 255, 255)
-			flash.Range = 22
-			flash.Brightness = 5
-			flash.Parent = anchor
-
-			-- Two crossed neon blades through the impact point.
-			for i = 1, 2 do
-				local blade = Instance.new("Part")
-				blade.Anchored = true
-				blade.CanCollide = false
-				blade.CanQuery = false
-				blade.CastShadow = false
-				blade.Material = Enum.Material.Neon
-				blade.Color = Color3.fromRGB(255, 255, 255)
-				blade.Size = Vector3.new(0.18, 0.18, 10)
-				blade.CFrame = CFrame.new(position) * CFrame.Angles(math.rad(25), math.rad(45 * i), 0)
-				blade.Parent = fxFolder
-				table.insert(extras, blade)
-			end
-
-			addEmitter(anchor, {
-				Texture = "rbxasset://textures/particles/sparkles_main.dds",
-				Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(180, 220, 255)),
-				Size = NumberSequence.new(1.2),
-				Transparency = NumberSequence.new(0.1),
-				Lifetime = NumberRange.new(0.2, 0.4),
-				Rate = 120,
-				Speed = NumberRange.new(14, 28),
-				SpreadAngle = Vector2.new(180, 180),
-				LightEmission = 1,
-			})
-		end
-
-		-- Boost Performance drops the dynamic lights each effect adds: several lit
-		-- up at once is one of the bigger per-hit GPU costs on a phone.
-		if TSG_LowGraphics and TSG_LowGraphics() then
-			for _, obj in ipairs(fxFolder:GetDescendants()) do
-				if obj:IsA("PointLight") then obj:Destroy() end
-			end
-			for _, obj in ipairs(extras) do
-				if obj:IsA("PointLight") then obj:Destroy() end
-			end
-		end
-
-		-- Stop emitting after the window, then let the particles fade out.
-		task.delay(emitWindow, function()
-			for _, pe in ipairs(emitters) do
-				if pe.Parent then pe.Enabled = false end
-			end
-		end)
-
-		task.delay(totalLife, function()
-			for _, pe in ipairs(emitters) do
-				if pe and pe.Parent then pe:Destroy() end
-			end
-			for _, obj in ipairs(extras) do
-				if obj and obj.Parent then obj:Destroy() end
-			end
-			if fxFolder and fxFolder.Parent then fxFolder:Destroy() end
-			if TSG_HitFXActive then
-				local idx = table.find(TSG_HitFXActive, fxFolder)
-				if idx then table.remove(TSG_HitFXActive, idx) end
-			end
-		end)
 	end)
 end
 
@@ -6290,14 +5932,10 @@ function TSG_BossHitNamecall(previous, ...)
 			or rawequal(self, TSG.MeleeAI)
 			or rawequal(self, TSG.MeleeAnimalRemote)
 		if isMeleeHit then
-			local hitArgs = table.pack(select(2, ...))
 			task.defer(function()
 				pcall(function()
 					if Xeno_PlayHitSound then
 						Xeno_PlayHitSound()
-					end
-					if Xeno_PlayHitEffect then
-						Xeno_PlayHitEffect(hitArgs)
 					end
 				end)
 			end)
@@ -6307,15 +5945,14 @@ function TSG_BossHitNamecall(previous, ...)
 	return previous(...)
 end
 
--- True while the hit sound or hit effect would actually do something, so the
+-- True while the hit sound would actually do something, so the
 -- wrapper is not kept installed for a selection that is effectively off.
 function TSG_HitFeedbackActive()
 	if Toggles.HitSound and Toggles.HitSound.Value then
 		local sound = Options.HitSoundSelect and Options.HitSoundSelect.Value
 		if sound and sound ~= "None" then return true end
 	end
-	local effect = Options.HitEffectSelect and Options.HitEffectSelect.Value
-	return effect ~= nil and effect ~= "None"
+	return false
 end
 
 -- Registers the shared wrapper only while the boss blocker or the hit feedback
@@ -9785,7 +9422,7 @@ local function applySpearSwordSlot(slot)
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
-			Options.OutlineStuds:SetValue(3)
+			Options.OutlineStuds:SetValue(2)
 		end
 	end
 end
@@ -14084,7 +13721,7 @@ local lastOreESPUpdate = 0
 
 local function oreESPLoop()
 	local now = tick()
-	if now - lastOreESPUpdate < 0.5 then return end
+	if now - lastOreESPUpdate < 0.1 then return end
 	lastOreESPUpdate = now
 
 	local folder = workspace:FindFirstChild("worldResources") and workspace.worldResources:FindFirstChild("mineable")
@@ -15350,17 +14987,6 @@ do
 		Text = "Remove Particles",
 		Default = false,
 		Callback = function(state)
-			-- Hit effects are particle based; Remove Particles would hide them.
-			if state and isHitEffectActive and isHitEffectActive() then
-				Toggles.RemoveParticles:SetValue(false)
-				Library:Notify({
-					Title = "Remove Particles",
-					Description = "Set your Hit Effect to None first.",
-					Time = 3,
-				})
-				return
-			end
-
 			disconnect("RemoveParticles_Workspace")
 			disconnect("RemoveParticles_Lighting")
 
@@ -17052,46 +16678,79 @@ if Toggles.ClearWeather then
 		end
 	end)
 end
-local touchFlingActive = false
-local function touchFlingLoop()
+do
+	local touchFlingActive = false
 	local movel = 0.1
-	while touchFlingActive and Toggles.TouchFling.Value do
-		RunService.Heartbeat:Wait()
-		if not touchFlingActive then break end
-		local c = LocalPlayer.Character
-		local hrp = c and c:FindFirstChild("HumanoidRootPart")
+	local savedVel = Vector3.zero
+
+	local function stopTouchFling()
+		touchFlingActive = false
+		disconnect("TouchFling_Stepped")
+		disconnect("TouchFling_Heartbeat")
+		local char = LocalPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
 		if hrp then
-			local power = (Options.TouchFlingPower and Options.TouchFlingPower.Value) or 100
-			local vel = hrp.Velocity
-			hrp.Velocity = vel * power + Vector3.new(0, power, 0)
-			RunService.RenderStepped:Wait()
-			if not touchFlingActive then break end
-			hrp.Velocity = vel
-			RunService.Stepped:Wait()
-			if not touchFlingActive then break end
-			hrp.Velocity = vel + Vector3.new(0, movel, 0)
-			movel = -movel
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.Velocity = Vector3.zero
 		end
 	end
 
-	-- Cancel any leftover fling velocity so disabling never launches the player
-	local c = LocalPlayer.Character
-	local hrp = c and c:FindFirstChild("HumanoidRootPart")
-	if hrp then
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-	end
-end
+	local function startTouchFling()
+		stopTouchFling()
+		touchFlingActive = true
 
-Toggles.TouchFling:OnChanged(function()
-	if updateTouchFlingVisibility then
-		updateTouchFlingVisibility()
+		track("TouchFling_Stepped", RunService.Stepped:Connect(function()
+			if not touchFlingActive or not (Toggles.TouchFling and Toggles.TouchFling.Value) then
+				stopTouchFling()
+				return
+			end
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if not (char and hum and hum.Health > 0 and hrp) then return end
+
+			savedVel = hrp.AssemblyLinearVelocity
+			if savedVel.Magnitude > 500 then
+				savedVel = Vector3.zero
+			end
+
+			local power = (Options.TouchFlingPower and Options.TouchFlingPower.Value) or 100
+			local flingPower = math.max(power * 100, 2500)
+			local moveDir = (savedVel.Magnitude > 0.5 and savedVel.Unit) or hrp.CFrame.LookVector
+			local flingVel = moveDir * flingPower + Vector3.new(0, flingPower, 0)
+			local flingRot = Vector3.new(flingPower, flingPower, flingPower)
+
+			hrp.AssemblyLinearVelocity = flingVel
+			hrp.AssemblyAngularVelocity = flingRot
+			hrp.Velocity = flingVel
+		end))
+
+		track("TouchFling_Heartbeat", RunService.Heartbeat:Connect(function()
+			if not touchFlingActive then return end
+			local char = LocalPlayer.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if not hrp then return end
+
+			local restoreVel = savedVel + Vector3.new(0, movel, 0)
+			hrp.AssemblyLinearVelocity = restoreVel
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.Velocity = restoreVel
+			movel = -movel
+		end))
 	end
-	touchFlingActive = Toggles.TouchFling.Value
-	if touchFlingActive then
-		task.spawn(touchFlingLoop)
-	end
-end)
+
+	Toggles.TouchFling:OnChanged(function()
+		if updateTouchFlingVisibility then
+			updateTouchFlingVisibility()
+		end
+		if Toggles.TouchFling.Value then
+			startTouchFling()
+		else
+			stopTouchFling()
+		end
+	end)
+end
 
 -- Anti Fling (stops others from flinging your character)
 Toggles.AntiFling:OnChanged(function()
@@ -17099,6 +16758,7 @@ Toggles.AntiFling:OnChanged(function()
 	if Toggles.AntiFling.Value then
 		track("AntiFling", RunService.Heartbeat:Connect(function()
 			if not Toggles.AntiFling.Value then return end
+			if Toggles.TouchFling and Toggles.TouchFling.Value then return end
 			local char = getCharacter()
 			if not char then return end
 			local root = char:FindFirstChild("HumanoidRootPart")
