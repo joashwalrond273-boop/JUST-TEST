@@ -7671,8 +7671,8 @@ SilentAimHK.Main:AddCheckbox("SAHKShowRing", {
 	Default = true,
 })
 
-SilentAimHK.Main:AddCheckbox("SAHKWallCheck", {
-	Text = "Wall Check",
+SilentAimHK.Main:AddCheckbox("SAHK360Mode", {
+	Text = "360 Mode",
 	Default = false,
 })
 
@@ -7691,8 +7691,8 @@ SilentAimHK.Main:AddSlider("SAHKTargetRange", {
 	Compact = true,
 })
 
-SilentAimHK.Config:AddCheckbox("SAHK360Mode", {
-	Text = "360 Mode",
+SilentAimHK.Config:AddCheckbox("SAHKWallCheck", {
+	Text = "Wall Check",
 	Default = false,
 })
 
@@ -7794,16 +7794,22 @@ SilentAimHK.Config:AddButton({
 	end,
 })
 
--- ADVANCE REACH is a tabbox: the REACH tab holds the core controls, the CONFIG
--- tab next to it holds the preset / jitter / targeting options. The tabbox /
--- config handles are globals on purpose: the main chunk is already at Luau's
--- 200-local register limit.
+-- REACH is a tabbox: the REACH tab holds the core controls, the CONFIG tab
+-- next to it holds the preset / targeting options. The tabbox / config handles
+-- are globals on purpose: the main chunk is already at Luau's 200-local limit.
 CombatReachTabBox = Tabs.Combat:AddRightTabbox()
-local CombatReach = CombatReachTabBox:AddTab("ADVANCE REACH", "expand")
+local CombatReach = CombatReachTabBox:AddTab("REACH", "expand")
 CombatReachConfig = CombatReachTabBox:AddTab("CONFIG", "settings")
 
 CombatReach:AddToggle("Reach", {
 	Text = "Reach",
+	Default = false,
+})
+
+-- Adds a small random +/- offset to the reach distance each swing so the
+-- range is not perfectly constant (looks less mechanical).
+CombatReach:AddCheckbox("ReachJitter", {
+	Text = "Reach Jitter",
 	Default = false,
 })
 
@@ -7831,26 +7837,19 @@ CombatReach:AddSlider("ReachAngle", {
 	Compact = true,
 })
 
-CombatReachConfig:AddDropdown("AdvancePreset", {
-	Text = "Advance PRESET",
-	Values = { "Sword", "Spear" },
-	Default = "",
-})
-
--- Adds a small random +/- offset to the reach distance each swing so the
--- range is not perfectly constant (looks less mechanical).
-CombatReachConfig:AddCheckbox("ReachJitter", {
-	Text = "Reach Jitter",
-	Default = false,
-})
-
-CombatReachConfig:AddSlider("ReachJitterAmount", {
+CombatReach:AddSlider("ReachJitterAmount", {
 	Text = "Jitter Amount",
 	Default = 2,
 	Min = 0.5,
 	Max = 10,
 	Rounding = 1,
 	Compact = true,
+})
+
+CombatReachConfig:AddDropdown("AdvancePreset", {
+	Text = "Advance PRESET",
+	Values = { "Sword", "Spear" },
+	Default = "",
 })
 
 CombatReachConfig:AddCheckbox("ReachTeamCheck", {
@@ -8051,7 +8050,7 @@ do
 		local frame = Instance.new("Frame")
 		frame.Name = "Panel"
 		frame.Position = UDim2.new(0, 16, 0, 230)
-		frame.Size = UDim2.new(0, 150, 0, 38)
+		frame.Size = UDim2.new(0, 112, 0, 30)
 		frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 		frame.BackgroundTransparency = 0.25
 		frame.BorderSizePixel = 0
@@ -8069,22 +8068,22 @@ do
 		shieldHudStroke.Parent = frame
 
 		shieldHudLabel = Instance.new("TextLabel")
-		shieldHudLabel.Size = UDim2.new(1, -12, 0, 18)
-		shieldHudLabel.Position = UDim2.new(0, 6, 0, 3)
+		shieldHudLabel.Size = UDim2.new(1, -10, 0, 14)
+		shieldHudLabel.Position = UDim2.new(0, 5, 0, 2)
 		shieldHudLabel.BackgroundTransparency = 1
 		shieldHudLabel.Font = Enum.Font.Code
-		shieldHudLabel.TextSize = 12
+		shieldHudLabel.TextSize = 10
 		shieldHudLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
 		shieldHudLabel.TextXAlignment = Enum.TextXAlignment.Left
 		shieldHudLabel.Text = "READY"
 		shieldHudLabel.Parent = frame
 
 		shieldHudCountLabel = Instance.new("TextLabel")
-		shieldHudCountLabel.Size = UDim2.new(1, -12, 0, 14)
-		shieldHudCountLabel.Position = UDim2.new(0, 6, 0, 21)
+		shieldHudCountLabel.Size = UDim2.new(1, -10, 0, 11)
+		shieldHudCountLabel.Position = UDim2.new(0, 5, 0, 16)
 		shieldHudCountLabel.BackgroundTransparency = 1
 		shieldHudCountLabel.Font = Enum.Font.Code
-		shieldHudCountLabel.TextSize = 10
+		shieldHudCountLabel.TextSize = 8
 		shieldHudCountLabel.TextColor3 = Color3.fromRGB(170, 170, 170)
 		shieldHudCountLabel.TextXAlignment = Enum.TextXAlignment.Left
 		shieldHudCountLabel.Text = "BLOCKS 0"
@@ -15125,6 +15124,68 @@ do
 	})
 end
 
+-- Reduce Hit Effects: when you hit a player, the game's hitIndicators script
+-- flashes them with a Highlight and spawns a PlayerHitEffect particle at the
+-- impact point. This keeps the feedback but tones it down - the flash is dimmed
+-- and the impact particle is cleaned up sooner, which is a little easier on the
+-- GPU (and the eyes) while still showing you landed the hit.
+VisualFPS:AddCheckbox("ReduceHitEffects", {
+	Text = "Reduce Hit Effects",
+	Default = false,
+	Callback = function(state)
+		disconnect("ReduceHitEffects_Misc")
+		disconnect("ReduceHitEffects_Highlight")
+		if not state then return end
+
+		-- The impact burst is cloned into workspace.misc as "PlayerHitEffect".
+		local function isHitEffect(v)
+			if not v or not v.Parent then return false end
+			return v.Name:lower():find("hit") ~= nil
+		end
+
+		local function toneDownEffect(v)
+			if not isHitEffect(v) then return end
+			pcall(function()
+				for _, d in ipairs(v:GetDescendants()) do
+					if d:IsA("ParticleEmitter") then
+						-- Same particle, just softer and shorter lived.
+						d.Transparency = NumberSequence.new(0.5)
+						d.Lifetime = NumberSequence.new(0.12)
+						d.Rate = 0
+					end
+				end
+				-- Clear it out before the game's own 0.4s delay.
+				task.delay(0.12, function()
+					if v and v.Parent then pcall(function() v:Destroy() end) end
+				end)
+			end)
+		end
+
+		task.spawn(function()
+			local misc = workspace:FindFirstChild("misc") or workspace:WaitForChild("misc", 10)
+			if not misc then return end
+			if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
+			track("ReduceHitEffects_Misc", misc.ChildAdded:Connect(function(v)
+				if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
+					toneDownEffect(v)
+				end
+			end))
+		end)
+
+		-- The game's hit flash is a fill-only Highlight (OutlineTransparency = 1).
+		-- Our own ESP / boss highlights all keep an outline, so this leaves them
+		-- untouched - only the hit flash gets dimmed.
+		track("ReduceHitEffects_Highlight", workspace.DescendantAdded:Connect(function(v)
+			if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
+			if v:IsA("Highlight") and v.OutlineTransparency >= 0.99 then
+				pcall(function()
+					v.FillColor = v.FillColor:Lerp(Color3.new(0, 0, 0), 0.5)
+				end)
+			end
+		end))
+	end,
+})
+
 VisualFPS:AddCheckbox("FullBright", {
 	Text = "Full Bright",
 	Default = false,
@@ -18131,6 +18192,9 @@ Library:OnUnload(function()
 	end
 	if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
 		Toggles.RemoveEmitters:SetValue(false)
+	end
+	if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
+		Toggles.ReduceHitEffects:SetValue(false)
 	end
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
