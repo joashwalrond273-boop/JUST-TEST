@@ -8924,6 +8924,31 @@ Toggles.Camlock:OnChanged(function()
 			return camlockWaterCache
 		end
 
+		-- Back-lock: pins the camera directly behind the local character so he
+		-- always stays dead-centre with his back to the camera, whatever the enemy
+		-- does. The camera yaw comes from the CHARACTER's facing (not the target's),
+		-- which is what keeps HIM centred instead of the enemy. Tied to "Camera
+		-- Lock" so it can be switched off.
+		TSG_CamlockBackLock = function(camera, character, root)
+			local head = (character and character:FindFirstChild("Head")) or root
+			if not (camera and head) then return end
+			local look = root.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude < 0.001 then
+				flat = Vector3.new(0, 0, -1)
+			else
+				flat = flat.Unit
+			end
+			local yaw = math.atan2(-flat.X, -flat.Z)
+			local pitch = math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1))
+			local orient = CFrame.fromOrientation(pitch, yaw, 0)
+			local headPos = head.Position
+			local camDist = (headPos - camera.CFrame.Position).Magnitude
+			if camDist < 4 then camDist = 4 end
+			if camDist > 30 then camDist = 30 end
+			camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
+		end
+
 		track("Camlock", RunService.RenderStepped:Connect(function(dt)
 			if not isAlive() then return end
 			local root = getRootPart()
@@ -9222,19 +9247,20 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- The camera keeps the target horizontally centred so they can
-					-- never walk off the screen. It only runs while "Camera Lock"
-					-- is ticked, or in water where the body can't be turned to aim.
-					-- Up/down stays free on land; in water it also tracks up/down.
+					-- "Camera Lock" glues the camera behind the LOCAL character (back-lock):
+					-- he stays dead-centre with his back to the camera and the enemy is
+					-- free to drift off-screen, which is intended. In water the camera
+					-- instead follows the target, because the body can't be turned there.
 					local camera = workspace.CurrentCamera
+					local camLerp = Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value
 					-- The camera is anchored to the local character's head, so the body
 					-- always sits in the middle of the screen (shiftlock) instead of the
 					-- camera turning in place and letting the character slide off.
 					local camHead = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")) or root
-					if camera and (inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value)) then
+					if camera and camHead and (inWater or camLerp) then
 						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
 						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-						if aimPart and camHead then
+						if inWater and aimPart then
 							local aimPos = aimPart.Position
 							-- Aim Prediction is built in (2) and Vertical Offset is 0,
 							-- so neither is exposed as a slider anymore.
@@ -9249,11 +9275,8 @@ Toggles.Camlock:OnChanged(function()
 							local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
 							if flatDir.Magnitude > 0.001 then
 								local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-								local pitch = curPitch
-								if inWater then
-									local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
-									pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
-								end
+								local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
+								local pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
 								local orient = CFrame.fromOrientation(pitch, targetYaw, 0)
 								-- Put the head on the camera's look ray so it stays pinned to
 								-- the centre of the screen while the enemy is tracked.
@@ -9263,14 +9286,21 @@ Toggles.Camlock:OnChanged(function()
 								if camDist > 30 then camDist = 30 end
 								camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
 							end
+						elseif camLerp then
+							TSG_CamlockBackLock(camera, LocalPlayer.Character, root)
 						end
 					end
 				end
 			else
-				-- In water the shiftlock is kept even with no target: the mouse stays
-				-- locked to the centre, while the body is left completely free.
-				UserInputService.MouseBehavior = inWater and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
-				UserInputService.MouseIconEnabled = not inWater
+				-- No target. "Camera Lock" keeps the shiftlock on land too, so the
+				-- character still sits centred with his back to the camera even when
+				-- nobody is in range; Roblox's own shiftlock handles the framing here
+				-- (the body is free, so the camera tracks it). Otherwise the mouse is
+				-- handed back to the game.
+				local camLerp = Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value
+				local keepLock = inWater or camLerp
+				UserInputService.MouseBehavior = keepLock and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+				UserInputService.MouseIconEnabled = not keepLock
 				hum.AutoRotate = true
 				if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
 					root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
