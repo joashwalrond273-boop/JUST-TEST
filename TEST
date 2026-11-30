@@ -5072,6 +5072,22 @@ MainLeft:AddCheckbox("AntiAFK", {
 	Default = false,
 })
 
+-- Anti-Void: if you fall below the map, drop you back onto the last place you
+-- were standing instead of dying in the void.
+MainLeft:AddCheckbox("AntiVoid", {
+	Text = "Anti-Void",
+	Default = false,
+})
+
+MainLeft:AddSlider("AntiVoidLevel", {
+	Text = "Void Y Level",
+	Default = -60,
+	Min = -500,
+	Max = 0,
+	Rounding = 0,
+	Compact = true,
+})
+
 MainLeft:AddCheckbox("AutoJump", {
 	Text = "Auto Jump",
 	Default = false,
@@ -5829,6 +5845,40 @@ Toggles.InfiniteJump:OnChanged(function()
 		end))
 		Library:Notify({ Title = "Infinite Jump", Description = "Enabled", Time = 2 })
 	end
+end)
+
+Toggles.AntiVoid:OnChanged(function()
+	disconnect("AntiVoid")
+	if not Toggles.AntiVoid.Value then
+		Library:Notify({ Title = "Anti-Void", Description = "Disabled", Time = 2 })
+		return
+	end
+	-- Remember the last place the character was actually standing, then poll the
+	-- height each frame. If we drop below the void level we put the character back
+	-- on that remembered spot instead of letting them die in the void.
+	local lastSafe = nil
+	local lastRecover = 0
+	track("AntiVoid", RunService.Heartbeat:Connect(function()
+		local char = getCharacter()
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = getRootPart()
+		if not (root and hum and hum.Health > 0) then return end
+		local pos = root.Position
+		local voidY = (Options.AntiVoidLevel and Options.AntiVoidLevel.Value) or -60
+		if hum.FloorMaterial ~= Enum.Material.Air and pos.Y > voidY + 5 then
+			lastSafe = root.CFrame
+		end
+		if pos.Y < voidY and os.clock() - lastRecover > 1 then
+			lastRecover = os.clock()
+			if lastSafe then
+				root.CFrame = lastSafe + Vector3.new(0, 5, 0)
+			else
+				root.CFrame = CFrame.new(pos.X, voidY + 40, pos.Z)
+			end
+			Library:Notify({ Title = "Anti-Void", Description = "Recovered you from the void!", Time = 2 })
+		end
+	end))
+	Library:Notify({ Title = "Anti-Void", Description = "Enabled", Time = 2 })
 end)
 
 Toggles.NoFallDamage:OnChanged(function()
@@ -6854,6 +6904,14 @@ CombatShieldSystem:AddCheckbox("ShieldParryPunish", {
 	Default = false,
 })
 
+-- Shield on Damage: never pre-block. The shield only comes up after you take a
+-- hit, so it blocks the follow-up instead of the first strike. Turns Auto Shield
+-- into a reactive block.
+CombatShieldSystem:AddCheckbox("ShieldOnDamage", {
+	Text = "Shield on Damage",
+	Default = false,
+})
+
 CombatShieldSystem:AddCheckbox("ShieldHud", {
 	Text = "Shield Indicator",
 	Default = false,
@@ -7773,6 +7831,22 @@ CombatReach:AddSlider("ReachAngle", {
 	Compact = true,
 })
 
+-- Adds a small random +/- offset to the reach distance each swing so the
+-- range is not perfectly constant (looks less mechanical).
+CombatReach:AddCheckbox("ReachJitter", {
+	Text = "Reach Jitter",
+	Default = false,
+})
+
+CombatReach:AddSlider("ReachJitterAmount", {
+	Text = "Jitter Amount",
+	Default = 2,
+	Min = 0.5,
+	Max = 10,
+	Rounding = 1,
+	Compact = true,
+})
+
 CombatReach:AddCheckbox("ReachTeamCheck", {
 	Text = "Team Check",
 	Default = false,
@@ -8100,6 +8174,8 @@ do
 	local parryUntil = 0
 	local parrySwingStart = 0
 	local lastParryFire = 0
+	-- Last known health, used by Shield on Damage to spot the moment we get hit.
+	local lastParryHealth = nil
 
 	local function getParryDistance()
 		return (Options.ShieldParryStuds and Options.ShieldParryStuds.Value) or 12
@@ -8192,6 +8268,9 @@ do
 	local function updateShieldSystemVisibility()
 		local autoShield = (Toggles.ShieldAutoParry and Toggles.ShieldAutoParry.Value) or false
 		local customRefire = (Toggles.ShieldCustomRefire and Toggles.ShieldCustomRefire.Value) or false
+		-- Shield on Damage replaces the swing detection, so Parry Distance and
+		-- Block Lead no longer apply while it is on.
+		local onDamage = (Toggles.ShieldOnDamage and Toggles.ShieldOnDamage.Value) or false
 
 		local function setVisible(option, visible)
 			if not option then return end
@@ -8203,9 +8282,10 @@ do
 			end
 		end
 
-		setVisible(Options.ShieldParryStuds, autoShield)
-		setVisible(Options.ShieldParryLead, autoShield)
+		setVisible(Options.ShieldParryStuds, autoShield and not onDamage)
+		setVisible(Options.ShieldParryLead, autoShield and not onDamage)
 		setVisible(Options.ShieldParryHold, autoShield)
+		setVisible(Toggles.ShieldOnDamage, autoShield)
 		setVisible(Toggles.ShieldParryPunish, autoShield)
 		setVisible(Options.ShieldDamageRefire, customRefire)
 		if CombatShieldSystem and CombatShieldSystem.Resize then
@@ -8239,6 +8319,32 @@ do
 			return
 		end
 
+		local hold = (Options.ShieldParryHold and Options.ShieldParryHold.Value) or 0.35
+
+		-- Shield on Damage: no pre-blocking. Watch our own health instead of enemy
+		-- swings and only raise the shield once we have actually been hit, then
+		-- keep it up for the Block Hold window to catch the follow-up.
+		if Toggles.ShieldOnDamage and Toggles.ShieldOnDamage.Value then
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			local hp = (hum and hum.Health) or 0
+			if lastParryHealth and hp < lastParryHealth - 0.01 then
+				parryUntil = now + hold
+			end
+			lastParryHealth = hp
+
+			if now < parryUntil then
+				if not parryHolding or now - lastParryFire >= 0.15 then
+					parryHolding = true
+					lastParryFire = now
+					FireSetShield(true)
+				end
+			else
+				parryDrop()
+			end
+			return
+		end
+		lastParryHealth = nil
+
 		local threat = false
 		local maxDist = getParryDistance()
 		for _, player in ipairs(TSG_PlayerList) do
@@ -8262,7 +8368,6 @@ do
 		end
 
 		local lead = (Options.ShieldParryLead and Options.ShieldParryLead.Value) or 0
-		local hold = (Options.ShieldParryHold and Options.ShieldParryHold.Value) or 0.35
 
 		-- Refreshing while the attack is still landing keeps the guard up across a
 		-- combo instead of dropping it between two swings.
@@ -8297,9 +8402,16 @@ do
 			parryDrop()
 			parryUntil = 0
 			parrySwingStart = 0
+			lastParryHealth = nil
 		end))
 		track("ShieldAutoParry_Loop", RunService.Heartbeat:Connect(updateAutoParry))
 	end)
+
+	if Toggles.ShieldOnDamage then
+		Toggles.ShieldOnDamage:OnChanged(function()
+			updateShieldSystemVisibility()
+		end)
+	end
 
 	if Toggles.ShieldCustomRefire then
 		Toggles.ShieldCustomRefire:OnChanged(function()
@@ -9890,6 +10002,12 @@ local function connectReachTool(tool)
 	track("ReachToolConn", tool.Activated:Connect(function()
 		if Toggles.Reach.Value then
 			local range = Options.ReachRange.Value
+			-- Reach Jitter: nudge the effective range by a random +/- amount so
+			-- every swing reaches a slightly different distance.
+			if Toggles.ReachJitter and Toggles.ReachJitter.Value then
+				local jitter = (Options.ReachJitterAmount and Options.ReachJitterAmount.Value) or 2
+				range = math.max(1, range + (math.random() * 2 - 1) * jitter)
+			end
 			local maxAngle = (Options.ReachAngle and Options.ReachAngle.Value) or 35
 			local coneThreshold = math.cos(math.rad(maxAngle / 2))
 			local root = getRootPart()
@@ -17954,6 +18072,9 @@ Library:OnUnload(function()
 	if Toggles.Reach and Toggles.Reach.Value then
 		Toggles.Reach:SetValue(false)
 	end
+	if Toggles.ReachJitter and Toggles.ReachJitter.Value then
+		Toggles.ReachJitter:SetValue(false)
+	end
 	if Toggles.ImmortalMode and Toggles.ImmortalMode.Value then
 		Toggles.ImmortalMode:SetValue(false)
 	end
@@ -18021,6 +18142,9 @@ Library:OnUnload(function()
 	if Toggles.AntiAFK and Toggles.AntiAFK.Value then
 		Toggles.AntiAFK:SetValue(false)
 	end
+	if Toggles.AntiVoid and Toggles.AntiVoid.Value then
+		Toggles.AntiVoid:SetValue(false)
+	end
 
 	if Toggles.AttachToggle and Toggles.AttachToggle.Value then
 		Toggles.AttachToggle:SetValue(false)
@@ -18074,6 +18198,9 @@ Library:OnUnload(function()
 	end
 	if Toggles.ShieldParryPunish and Toggles.ShieldParryPunish.Value then
 		Toggles.ShieldParryPunish:SetValue(false)
+	end
+	if Toggles.ShieldOnDamage and Toggles.ShieldOnDamage.Value then
+		Toggles.ShieldOnDamage:SetValue(false)
 	end
 	if Toggles.ShieldHud and Toggles.ShieldHud.Value then
 		Toggles.ShieldHud:SetValue(false)
