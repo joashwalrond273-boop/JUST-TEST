@@ -14718,20 +14718,18 @@ VisualFPS:AddCheckbox("NoGrass", {
 					terrain = workspace:FindFirstChildOfClass("Terrain")
 				end
 				if sethiddenproperty then
-					sethiddenproperty(terrain, "Decoration", false)
-				else
-					warn("[URIEL]: No Grass needs sethiddenproperty to toggle terrain decorations")
+					pcall(sethiddenproperty, terrain, "Decoration", false)
 				end
+				pcall(function() terrain.Decoration = false end)
 			end)
 		else
 			pcall(function()
 				local terrain = workspace:FindFirstChildOfClass("Terrain")
 				if terrain then
 					if sethiddenproperty then
-						sethiddenproperty(terrain, "Decoration", true)
-					else
-						terrain.Decoration = true
+						pcall(sethiddenproperty, terrain, "Decoration", true)
 					end
+					pcall(function() terrain.Decoration = true end)
 				end
 			end)
 		end
@@ -14940,17 +14938,45 @@ TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 	end,
 })
 
-TSG_AntiLagGroup:AddCheckbox("DisableEffects", {
-	Text = "Disable Effects",
-	Default = false,
-	Callback = function(state)
-		for _, v in ipairs(game:GetService("Lighting"):GetChildren()) do
-			if v:IsA("PostEffect") then
-				v.Enabled = not state
+do
+	local effectsOrig = setmetatable({}, { __mode = "k" })
+
+	TSG_AntiLagGroup:AddCheckbox("DisableEffects", {
+		Text = "Disable Effects",
+		Default = false,
+		Callback = function(state)
+			disconnect("DisableEffects_ChildAdded")
+			local lighting = game:GetService("Lighting")
+
+			if state then
+				for _, v in ipairs(lighting:GetChildren()) do
+					if v:IsA("PostEffect") then
+						if effectsOrig[v] == nil then
+							effectsOrig[v] = v.Enabled
+						end
+						pcall(function() v.Enabled = false end)
+					end
+				end
+
+				track("DisableEffects_ChildAdded", lighting.ChildAdded:Connect(function(v)
+					if Toggles.DisableEffects and Toggles.DisableEffects.Value and v:IsA("PostEffect") then
+						if effectsOrig[v] == nil then
+							effectsOrig[v] = v.Enabled
+						end
+						pcall(function() v.Enabled = false end)
+					end
+				end))
+			else
+				for v, orig in pairs(effectsOrig) do
+					if v and v.Parent then
+						pcall(function() v.Enabled = orig end)
+					end
+				end
+				table.clear(effectsOrig)
 			end
-		end
-	end,
-})
+		end,
+	})
+end
 
 do
 	local PARTICLE_CLASSES = {
@@ -15155,12 +15181,136 @@ do
 	})
 end
 
+-- World CastShadow: turns off CastShadow on every BasePart in workspace to remove
+-- geometry from the shadow map pass. Yields every 300 parts to avoid frame hitching.
+do
+	local shadowOriginal = setmetatable({}, { __mode = "k" })
+
+	local function disablePartShadow(part)
+		if not part or not part:IsA("BasePart") then return end
+		if shadowOriginal[part] == nil then
+			shadowOriginal[part] = part.CastShadow
+		end
+		pcall(function() part.CastShadow = false end)
+	end
+
+	TSG_AntiLagGroup:AddCheckbox("DisableWorldShadows", {
+		Text = "Disable World Shadows",
+		Default = false,
+		Callback = function(state)
+			disconnect("DisableWorldShadows_DescendantAdded")
+
+			if state then
+				task.spawn(function()
+					local stack = { workspace }
+					local processed = 0
+					while #stack > 0 do
+						if not (Toggles.DisableWorldShadows and Toggles.DisableWorldShadows.Value) then break end
+						local node = table.remove(stack)
+						for _, child in ipairs(node:GetChildren()) do
+							if child:IsA("BasePart") then
+								disablePartShadow(child)
+							end
+							stack[#stack + 1] = child
+						end
+						processed = processed + 1
+						if processed % 300 == 0 then
+							task.wait()
+						end
+					end
+				end)
+
+				track("DisableWorldShadows_DescendantAdded", workspace.DescendantAdded:Connect(function(v)
+					if Toggles.DisableWorldShadows and Toggles.DisableWorldShadows.Value and v:IsA("BasePart") then
+						disablePartShadow(v)
+					end
+				end))
+
+				Library:Notify({ Title = "World Shadows", Description = "Disabled", Time = 2 })
+			else
+				for part, orig in pairs(shadowOriginal) do
+					if part and part.Parent then
+						pcall(function() part.CastShadow = orig end)
+					end
+				end
+				table.clear(shadowOriginal)
+				Library:Notify({ Title = "World Shadows", Description = "Restored", Time = 2 })
+			end
+		end,
+	})
+end
+
+-- Dynamic Lights: turns off PointLight, SpotLight, SurfaceLight in workspace.
+do
+	local LIGHT_CLASSES = { PointLight = true, SpotLight = true, SurfaceLight = true }
+	local lightOriginal = setmetatable({}, { __mode = "k" })
+
+	local function disableLight(v)
+		if not v or not LIGHT_CLASSES[v.ClassName] then return end
+		if lightOriginal[v] == nil then
+			lightOriginal[v] = { Enabled = v.Enabled, Shadows = v.Shadows }
+		end
+		pcall(function()
+			v.Enabled = false
+			v.Shadows = false
+		end)
+	end
+
+	TSG_AntiLagGroup:AddCheckbox("DisableDynamicLights", {
+		Text = "Disable Dynamic Lights",
+		Default = false,
+		Callback = function(state)
+			disconnect("DisableDynamicLights_DescendantAdded")
+
+			if state then
+				task.spawn(function()
+					local stack = { workspace }
+					local processed = 0
+					while #stack > 0 do
+						if not (Toggles.DisableDynamicLights and Toggles.DisableDynamicLights.Value) then break end
+						local node = table.remove(stack)
+						for _, child in ipairs(node:GetChildren()) do
+							if LIGHT_CLASSES[child.ClassName] then
+								disableLight(child)
+							end
+							stack[#stack + 1] = child
+						end
+						processed = processed + 1
+						if processed % 300 == 0 then
+							task.wait()
+						end
+					end
+				end)
+
+				track("DisableDynamicLights_DescendantAdded", workspace.DescendantAdded:Connect(function(v)
+					if Toggles.DisableDynamicLights and Toggles.DisableDynamicLights.Value and LIGHT_CLASSES[v.ClassName] then
+						disableLight(v)
+					end
+				end))
+
+				Library:Notify({ Title = "Dynamic Lights", Description = "Disabled", Time = 2 })
+			else
+				for light, orig in pairs(lightOriginal) do
+					if light and light.Parent then
+						pcall(function()
+							light.Enabled = orig.Enabled
+							light.Shadows = orig.Shadows
+						end)
+					end
+				end
+				table.clear(lightOriginal)
+				Library:Notify({ Title = "Dynamic Lights", Description = "Restored", Time = 2 })
+			end
+		end,
+	})
+end
+
 -- Remote spam filter. A client can only intercept remote calls made from its own
 -- VM (for example another script running in the same executor); calls that leave
 -- someone else's machine for the server are never visible to us. So this caps
 -- runaway FireServer/InvokeServer spam per remote and drops the excess.
 -- Globals on purpose: the main chunk is at Luau's 200-local register limit.
-TSG_RemoteSpamWindow = {}
+TSG_RemoteSpamWindow = setmetatable({}, { __mode = "k" })
 TSG_RemoteSpamLimit = 150
 
 -- Called as handler(previous, ...). Registered with the shared dispatcher only
@@ -15626,126 +15776,6 @@ local function getOrCreateESP(player)
 			billboard = billboard,
 			nameLabel = nameLabel,
 			distLabel = distLabel,
-			healthBg = healthBg,
-			healthFill = healthFill,
-			hpText = hpText,
-			highlight = nil,
-			lastDist = -1,
-			lastHealth = -1,
-			-- Auto-heal detection state: health sampled once a second; a steady
-			-- +3/s gain is the giveaway for auto heal.
-			healLastTime = nil,
-			healLastHealth = nil,
-			healStreak = 0,
-			healFlagged = false,
-		}
-		espObjects[player] = entry
-	else
-		entry.root = root
-		entry.hum = hum
-		if entry.billboard and entry.billboard.Adornee ~= root then
-			entry.billboard.Adornee = root
-		end
-		if entry.highlight and entry.highlight.Adornee ~= character then
-			entry.highlight.Adornee = character
-		end
-	end
-
-	return entry
-end
-
-local lastThrottledUpdate = 0
--- Global on purpose: the main chunk is already at Luau's 200-local register limit.
-TSG_ESPUpdatePrev = 0
-
-local function updateAllESP()
-	if not Toggles.PlayerESP or not Toggles.PlayerESP.Value then return end
-
-	local now = tick()
-	-- The engine positions the BillboardGui itself, so the Lua side does not need
-	-- to run every frame. ~20 Hz looks identical while cutting the per-frame Lua
-	-- work (and the property writes it can trigger) by two thirds. Boost Performance
-	-- halves that again to ~10 Hz.
-	if now - TSG_ESPUpdatePrev < (TSG_LowGraphics() and 0.1 or 0.05) then return end
-	TSG_ESPUpdatePrev = now
-
-	local myRoot = getRootPart()
-	local myPos = myRoot and myRoot.Position
-	local shouldThrottle = (now - lastThrottledUpdate >= 0.1)
-
-	if shouldThrottle then
-		lastThrottledUpdate = now
-	end
-
-	local maxDist = (Options and Options.ESPDistance and Options.ESPDistance.Value) or 500
-	local showDist = (Toggles and Toggles.ShowDistance and Toggles.ShowDistance.Value) or false
-	local showHealth = (Toggles and Toggles.PlayerHealthBar and Toggles.PlayerHealthBar.Value) or false
-	local showHpText = (Toggles and Toggles.ShowHealthText and Toggles.ShowHealthText.Value) or false
-	local outlineEnabled = (Toggles.OutlineESP and Toggles.OutlineESP.Value) or false
-	local boxEnabled = (Toggles and Toggles.BoxESP and Toggles.BoxESP.Value) or false
-
-	for _, player in ipairs(espPlayerList) do
-		if player ~= LocalPlayer then
-			local entry = getOrCreateESP(player)
-			if entry and entry.root and entry.hum and entry.hum.Health > 0 and entry.character.Parent then
-				local dist = myPos and (entry.root.Position - myPos).Magnitude or 0
-				local inRange = (dist <= maxDist)
-
-				-- Native Billboard handles 3D position automatically via C++
-				if entry.billboard.Enabled ~= inRange then
-					entry.billboard.Enabled = inRange
-				end
-
-				-- Outline ESP draws through a Highlight instance, which forces an
-				-- extra render pass per adorned character on mobile, so it is only
-				-- built while the option is on and the player is close enough.
-				-- Boost Performance tightens that range so fewer Highlights are live.
-				local shouldHl = outlineEnabled and inRange and (dist <= (TSG_LowGraphics() and 120 or 250))
-				if shouldHl then
-					if not entry.highlight then
-						local hl = Instance.new("Highlight")
-						hl.FillTransparency = 1
-						hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
-						hl.OutlineTransparency = 0
-						-- Occluded instead of AlwaysOnTop: the outline now respects
-						-- depth, so the engine skips the through-wall render pass
-						-- that made this the heaviest GPU cost on mobile.
-						hl.DepthMode = Enum.HighlightDepthMode.Occluded
-						hl.Adornee = entry.character
-						hl.Parent = getESPFolder()
-						entry.highlight = hl
-					end
-					if not entry.highlight.Enabled then
-						entry.highlight.Enabled = true
-					end
-				elseif entry.highlight and entry.highlight.Enabled then
-					entry.highlight.Enabled = false
-				end
-
-				-- Box ESP: lightweight 2D bounding box drawn via the Drawing API
-				if boxEnabled then
-					if not entry.box then
-						entry.box = createBoxDrawing()
-					end
-					local box = entry.box
-					local camera = workspace.CurrentCamera
-					if box then
-						if camera and inRange then
-							local top = camera:WorldToViewportPoint(entry.root.Position + Vector3.new(0, 3, 0))
-							local bottom = camera:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
-							if top.Z > 0 and bottom.Z > 0 then
-								local height = math.max(math.abs(bottom.Y - top.Y), 1)
-								local width = height * 0.6
-								box.Size = Vector2.new(width, height)
-								box.Position = Vector2.new(top.X - width / 2, top.Y)
-								box.Visible = true
-							else
-								box.Visible = false
-							end
-						else
-							box.Visible = false
-						end
-					end
 				elseif entry.box then
 					entry.box.Visible = false
 				end
@@ -17913,6 +17943,51 @@ Library:OnUnload(function()
 	end
 	if Toggles.UncapFPS and Toggles.UncapFPS.Value then
 		Toggles.UncapFPS:SetValue(false)
+	end
+	if Toggles.DisableWorldShadows and Toggles.DisableWorldShadows.Value then
+		Toggles.DisableWorldShadows:SetValue(false)
+	end
+	if Toggles.DisableDynamicLights and Toggles.DisableDynamicLights.Value then
+		Toggles.DisableDynamicLights:SetValue(false)
+	end
+	if Toggles.LowTextures and Toggles.LowTextures.Value then
+		Toggles.LowTextures:SetValue(false)
+	end
+	if Toggles.DisableEffects and Toggles.DisableEffects.Value then
+		Toggles.DisableEffects:SetValue(false)
+	end
+	if Toggles.RemoveParticles and Toggles.RemoveParticles.Value then
+		Toggles.RemoveParticles:SetValue(false)
+	end
+	if Toggles.KillHeavyPostEffects and Toggles.KillHeavyPostEffects.Value then
+		Toggles.KillHeavyPostEffects:SetValue(false)
+	end
+	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
+		Toggles.LowQualityLevel:SetValue(false)
+	end
+	if Toggles.BlockRemoteSpam and Toggles.BlockRemoteSpam.Value then
+		Toggles.BlockRemoteSpam:SetValue(false)
+	end
+	if Toggles.PingSpoofer and Toggles.PingSpoofer.Value then
+		Toggles.PingSpoofer:SetValue(false)
+	end
+	if Toggles.LowGraphics and Toggles.LowGraphics.Value then
+		Toggles.LowGraphics:SetValue(false)
+	end
+	if Toggles.DisableRenderFog and Toggles.DisableRenderFog.Value then
+		Toggles.DisableRenderFog:SetValue(false)
+	end
+	if Toggles.NoWaterBlur and Toggles.NoWaterBlur.Value then
+		Toggles.NoWaterBlur:SetValue(false)
+	end
+	if Toggles.NoGrass and Toggles.NoGrass.Value then
+		Toggles.NoGrass:SetValue(false)
+	end
+	if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
+		Toggles.RemoveEmitters:SetValue(false)
+	end
+	if Toggles.FullBright and Toggles.FullBright.Value then
+		Toggles.FullBright:SetValue(false)
 	end
 	if Toggles.BossHighlighter and Toggles.BossHighlighter.Value then
 		Toggles.BossHighlighter:SetValue(false)
