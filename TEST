@@ -9378,7 +9378,7 @@ do
 			if clSlotSaved.Camlock ~= nil then
 				if Toggles.Camlock and Toggles.Camlock.Value ~= clSlotSaved.Camlock then
 					fromCLSlotSystem = true
-					Toggles.Camlock:SetValue(clSlotSaved.)
+					Toggles.Camlock:SetValue(clSlotSaved.Camlock)
 					fromCLSlotSystem = false
 				end
 				clSlotSaved.Camlock = nil
@@ -9411,7 +9411,7 @@ local function applySpearSwordSlot(slot)
 	local spearSlot = tonumber(Options.SpearSlot and Options.SpearSlot.Value) or 3
 	local swordSlot = tonumber(Options.SwordSlot and Options.SwordSlot.Value) or 5
 	if slotNum == spearSlot then
-		if Options.Studs then
+		if Options.CamlockStuds then
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
@@ -10680,7 +10680,6 @@ function SilentAimHK.sync()
 		TSG_RemoveNamecallHook(SilentAimHK.Namecall)
 	end
 	disconnect("SilentAimHKLoop")
-	disconnect("SilentAimHKAnim")
 	SilentAimHK.syncMouseHook()
 	if armed then
 		-- Sample the slot flag now (safe here: this runs on the UI thread, not
@@ -10692,12 +10691,11 @@ function SilentAimHK.sync()
 		SilentAimHK.Target = nil
 		-- Draw the ring immediately so it never trails a throttled update.
 		SilentAimHK.drawRing(SilentAimHK.showRing(), (Options.SAHKFOVRadius and Options.SAHKFOVRadius.Value) or 100, workspace.CurrentCamera)
-		-- Unthrottled loop that eases the ring to a new size, so dragging the FOV
-		-- Radius slider animates instead of snapping.
-		track("SilentAimHKAnim", RunService.RenderStepped:Connect(function(dt)
-			SilentAimHK.stepRing(dt)
-		end))
+		-- The ring easing runs at the top of the single heartbeat loop below (no
+		-- longer its own RenderStepped loop), so dragging the FOV Radius slider
+		-- still animates without an extra per-frame callback on the render thread.
 		track("SilentAimHKLoop", RunService.Heartbeat:Connect(function(dt)
+			SilentAimHK.stepRing(dt)
 			-- Refresh the WallBang water sample here, off the hook's stack, so the
 			-- intercept itself never triggers another engine call. Bullet Teleport
 			-- also uses the wallbang path, so it needs the same sample.
@@ -13723,7 +13721,7 @@ local lastOreESPUpdate = 0
 
 local function oreESPLoop()
 	local now = tick()
-	if now - lastOreESPUpdate < 0.5 then return end
+	if now - lastOreESPUpdate < 0.1 then return end
 	lastOreESPUpdate = now
 
 	local folder = workspace:FindFirstChild("worldResources") and workspace.worldResources:FindFirstChild("mineable")
@@ -14989,17 +14987,6 @@ do
 		Text = "Remove Particles",
 		Default = false,
 		Callback = function(state)
-			-- Hit effects are particle based; Remove Particles would hide them.
-			if state and isHitEffectActive and isHitEffectActive() then
-				Toggles.RemoveParticles:SetValue(false)
-				Library:Notify({
-					Title = "Remove Particles",
-					Description = "Set your Hit Effect to None first.",
-					Time = 3,
-				})
-				return
-			end
-
 			disconnect("RemoveParticles_Workspace")
 			disconnect("RemoveParticles_Lighting")
 
@@ -15691,72 +15678,58 @@ local function updateAllESP()
 	end
 
 	local maxDist = (Options and Options.ESPDistance and Options.ESPDistance.Value) or 500
+	local outlineEnabled = (Toggles and Toggles.OutlineESP and Toggles.OutlineESP.Value) or false
 	local showDist = (Toggles and Toggles.ShowDistance and Toggles.ShowDistance.Value) or false
 	local showHealth = (Toggles and Toggles.PlayerHealthBar and Toggles.PlayerHealthBar.Value) or false
 	local showHpText = (Toggles and Toggles.ShowHealthText and Toggles.ShowHealthText.Value) or false
-	local outlineEnabled = (Toggles.OutlineESP and Toggles.OutlineESP.Value) or false
 	local boxEnabled = (Toggles and Toggles.BoxESP and Toggles.BoxESP.Value) or false
 
 	for _, player in ipairs(espPlayerList) do
-		if player ~= LocalPlayer then
-			local entry = getOrCreateESP(player)
-			if entry and entry.root and entry.hum and entry.hum.Health > 0 and entry.character.Parent then
-				local dist = myPos and (entry.root.Position - myPos).Magnitude or 0
-				local inRange = (dist <= maxDist)
+		local entry = espObjects[player]
+		if entry and entry.character and entry.root and entry.hum and entry.hum.Health > 0 then
+			local dist = myPos and (myPos - entry.root.Position).Magnitude or 0
+			local inRange = (dist <= maxDist)
 
-				-- Native Billboard handles 3D position automatically via C++
-				if entry.billboard.Enabled ~= inRange then
-					entry.billboard.Enabled = inRange
-				end
-
-				-- Outline ESP draws through a Highlight instance, which forces an
-				-- extra render pass per adorned character on mobile, so it is only
-				-- built while the option is on and the player is close enough.
+			if inRange then
+				-- Outline ESP
 				-- Boost Performance tightens that range so fewer Highlights are live.
 				local shouldHl = outlineEnabled and inRange and (dist <= (TSG_LowGraphics() and 120 or 250))
 				if shouldHl then
 					if not entry.highlight then
 						local hl = Instance.new("Highlight")
 						hl.FillTransparency = 1
-						hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
 						hl.OutlineTransparency = 0
-						-- Occluded instead of AlwaysOnTop: the outline now respects
-						-- depth, so the engine skips the through-wall render pass
-						-- that made this the heaviest GPU cost on mobile.
-						hl.DepthMode = Enum.HighlightDepthMode.Occluded
+						hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
 						hl.Adornee = entry.character
-						hl.Parent = getESPFolder()
+						hl.Parent = entry.character
 						entry.highlight = hl
-					end
-					if not entry.highlight.Enabled then
+					else
 						entry.highlight.Enabled = true
 					end
-				elseif entry.highlight and entry.highlight.Enabled then
-					entry.highlight.Enabled = false
+				else
+					if entry.highlight then
+						entry.highlight.Enabled = false
+					end
 				end
 
-				-- Box ESP: lightweight 2D bounding box drawn via the Drawing API
-				if boxEnabled then
+				-- Box ESP
+				if boxEnabled and hasDrawing then
 					if not entry.box then
 						entry.box = createBoxDrawing()
 					end
-					local box = entry.box
-					local camera = workspace.CurrentCamera
-					if box then
-						if camera and inRange then
-							local top = camera:WorldToViewportPoint(entry.root.Position + Vector3.new(0, 3, 0))
-							local bottom = camera:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
-							if top.Z > 0 and bottom.Z > 0 then
-								local height = math.max(math.abs(bottom.Y - top.Y), 1)
-								local width = height * 0.6
-								box.Size = Vector2.new(width, height)
-								box.Position = Vector2.new(top.X - width / 2, top.Y)
-								box.Visible = true
-							else
-								box.Visible = false
-							end
+					if entry.box then
+						local rootPos, onScreen = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position)
+						if onScreen then
+							local head = entry.character:FindFirstChild("Head")
+							local headPos = head and workspace.CurrentCamera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)) or Vector3.new(rootPos.X, rootPos.Y - 20, 0)
+							local legPos = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
+							local height = math.abs(headPos.Y - legPos.Y)
+							local width = height * 0.65
+							entry.box.Size = Vector2.new(width, height)
+							entry.box.Position = Vector2.new(rootPos.X - width / 2, headPos.Y)
+							entry.box.Visible = true
 						else
-							box.Visible = false
+							entry.box.Visible = false
 						end
 					end
 				elseif entry.box then
@@ -15781,7 +15754,7 @@ local function updateAllESP()
 					end
 
 					if showHealth then
-						local curHealth = entry.hum.Health
+					local curHealth = entry.hum.Health
 						if entry.lastHealth ~= curHealth then
 							entry.lastHealth = curHealth
 							local maxH = entry.hum.MaxHealth > 0 and entry.hum.MaxHealth or 100
