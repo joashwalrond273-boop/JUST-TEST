@@ -15864,6 +15864,13 @@ local function updateAllESP()
 			local inRange = (dist <= maxDist)
 
 			if inRange then
+				-- Re-enable the name/health billboard if it was switched off when
+				-- this player last went out of range. Without this a player that
+				-- left ESP Distance once never got their billboard back.
+				if entry.billboard and not entry.billboard.Enabled then
+					entry.billboard.Enabled = true
+				end
+
 				-- Outline ESP
 				-- Boost Performance tightens that range so fewer Highlights are live.
 				local shouldHl = outlineEnabled and inRange and (dist <= (TSG_LowGraphics() and 120 or 250))
@@ -16016,6 +16023,12 @@ Toggles.PlayerESP:OnChanged(function()
 
 	for _, player in ipairs(espPlayerList) do
 		if player ~= LocalPlayer then
+			-- Build the entry immediately for players who are already spawned when
+			-- ESP is switched on. CharacterAdded below only covers respawns, so
+			-- without this anyone already alive stayed invisible until they died.
+			if player.Character then
+				getOrCreateESP(player)
+			end
 			local entry = espObjects[player] or {}
 			if entry.charCon then entry.charCon:Disconnect() end
 			entry.charCon = player.CharacterAdded:Connect(function()
@@ -16029,6 +16042,9 @@ Toggles.PlayerESP:OnChanged(function()
 
 	track("ESP_PlayerAdded", Players.PlayerAdded:Connect(function(player)
 		refreshESPPlayerList()
+		if player.Character then
+			getOrCreateESP(player)
+		end
 		player.CharacterAdded:Connect(function()
 			task.wait(0.2)
 			if Toggles.PlayerESP and Toggles.PlayerESP.Value then
