@@ -15879,6 +15879,10 @@ local function updateAllESP()
 						local hl = Instance.new("Highlight")
 						hl.FillTransparency = 1
 						hl.OutlineTransparency = 0
+						-- Boost Performance makes the outline depth-respecting so the
+						-- engine can occlusion-cull it. Always-on-top outlines are one
+						-- of the most expensive things to draw on a phone GPU.
+						hl.DepthMode = TSG_LowGraphics() and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
 						hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
 						hl.Adornee = entry.character
 						hl.Parent = entry.character
@@ -15924,6 +15928,20 @@ local function updateAllESP()
 
 				-- Throttled text and health updates (0 FPS drop)
 				if inRange and shouldThrottle then
+					-- Keep the depth / overdraw settings in sync with the current
+					-- Boost Performance state so flipping it live applies to players
+					-- that already have a billboard or highlight.
+					local boost = TSG_LowGraphics()
+					if entry.billboard and entry.billboard.AlwaysOnTop == boost then
+						entry.billboard.AlwaysOnTop = not boost
+					end
+					if entry.highlight then
+						local wantDepth = boost and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+						if entry.highlight.DepthMode ~= wantDepth then
+							entry.highlight.DepthMode = wantDepth
+						end
+					end
+
 					if showDist then
 						local roundedDist = math.floor(dist)
 						if entry.lastDist ~= roundedDist then
@@ -16019,7 +16037,11 @@ Toggles.PlayerESP:OnChanged(function()
 	end
 
 	refreshESPPlayerList()
-	track("ESP_Loop", RunService.RenderStepped:Connect(updateAllESP))
+	-- Run on Heartbeat, not RenderStepped: the billboards position themselves in
+	-- the engine, so the Lua side only sets properties. Doing that on the render
+	-- thread (RenderStepped) delays every frame and is a big part of what heats a
+	-- phone up; Heartbeat runs after physics and costs the render thread nothing.
+	track("ESP_Loop", RunService.Heartbeat:Connect(updateAllESP))
 
 	for _, player in ipairs(espPlayerList) do
 		if player ~= LocalPlayer then
@@ -16213,7 +16235,9 @@ do
 			return
 		end
 
-		track("SpeedESP_Loop", RunService.RenderStepped:Connect(updateSpeedESP))
+		-- Heartbeat, not RenderStepped: this only writes label text, so it has no
+		-- reason to run on (and delay) the render thread.
+		track("SpeedESP_Loop", RunService.Heartbeat:Connect(updateSpeedESP))
 		track("SpeedESP_Removing", Players.PlayerRemoving:Connect(function(player)
 			destroySpeedEntry(player)
 		end))
