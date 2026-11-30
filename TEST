@@ -7690,6 +7690,23 @@ SilentAimHK.Config:AddSlider("SAHKResponsiveness", {
 	Compact = true,
 })
 
+-- Projectile Lead: aim ahead of a moving target by the time the shot takes to
+-- travel, so ranged/thrown hits land instead of trailing behind. Only useful for
+-- travel-time projectiles (arrows, thrown spears, guns); harmless for hitscan.
+SilentAimHK.Config:AddCheckbox("SAHKProjLead", {
+	Text = "Projectile Lead",
+	Default = false,
+})
+
+SilentAimHK.Config:AddSlider("SAHKProjSpeed", {
+	Text = "Projectile Speed",
+	Default = 150,
+	Min = 20,
+	Max = 1000,
+	Rounding = 0,
+	Compact = true,
+})
+
 SilentAimHK.Config:AddDropdown("SAHKAimMethods", {
 	Text = "Aim Methods",
 	Values = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" },
@@ -10242,18 +10259,37 @@ function SilentAimHK.isVisible(player, character)
 	return visible
 end
 
--- Prediction is built in rather than exposed as a slider; kept at 0 so no
--- velocity lead is applied for now.
+-- Projectile Lead. Returns the position silent aim should target: the part's
+-- current spot pushed forward along its velocity by the projectile's flight time
+-- (distance / Projectile Speed). When the feature is off, or the speed slider is
+-- unusable, the plain current position is returned so aiming is unchanged.
+-- Global on purpose: the main chunk is already at Luau's 200-local register limit.
+function TSG_LeadTargetPos(part, basePos, originPos)
+	if not (Toggles.SAHKProjLead and Toggles.SAHKProjLead.Value) then
+		return basePos
+	end
+	local speed = (Options.SAHKProjSpeed and Options.SAHKProjSpeed.Value) or 150
+	if speed <= 1 then return basePos end
+	local vel = Vector3.zero
+	if part then
+		vel = part.AssemblyLinearVelocity or part.Velocity or Vector3.zero
+	end
+	local dist = (basePos - originPos).Magnitude
+	-- Clamp the flight time so a stale/teleporting velocity reading can never
+	-- fling the aim off into the distance.
+	local flightTime = math.clamp(dist / speed, 0, 0.4)
+	return basePos + vel * flightTime
+end
+
+-- Where silent aim points. Projectile Lead (CONFIG tab) aims ahead of a moving
+-- target; with it off this is simply the part's current position.
 function SilentAimHK.predict(part)
 	if not part or not part.Parent then
 		return part and part.Position or nil
 	end
-	local pos = part.Position
-	local predTime = 0
-	if predTime <= 0 then
-		return pos
-	end
-	return pos + ((part.AssemblyLinearVelocity or Vector3.zero) * predTime)
+	local camera = workspace.CurrentCamera
+	local origin = (camera and camera.CFrame.Position) or part.Position
+	return TSG_LeadTargetPos(part, part.Position, origin)
 end
 
 -- Picks the target part every throttle tick. FOV Radius limits the search unless
