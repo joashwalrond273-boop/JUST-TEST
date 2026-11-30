@@ -15754,7 +15754,7 @@ local function updateAllESP()
 					end
 
 					if showHealth then
-						local curHealth = entry.hum.Health
+					local curHealth = entry.hum.Health
 						if entry.lastHealth ~= curHealth then
 							entry.lastHealth = curHealth
 							local maxH = entry.hum.MaxHealth > 0 and entry.hum.MaxHealth or 100
@@ -15833,151 +15833,7 @@ Toggles.PlayerESP:OnChanged(function()
 	end
 
 	refreshESPPlayerList()
-	track("ESP_Loop", RunService.Heartbeat:Connect(updateAllESP))
-
-	for _, player in ipairs(espPlayerList) do
-		if player ~= LocalPlayer then
-			local entry = espObjects[player] or {}
-			if entry.charCon then entry.charCon:Disconnect() end
-			entry.charCon = player.CharacterAdded:Connect(function()
-				task.wait(0.2)
-				if Toggles.PlayerESP and Toggles.PlayerESP.Value then
-					getOrCreateESP(player)
-				end
-			end)
-		end
-	end
-
-	track("ESP_PlayerAdded", Players.PlayerAdded:Connect(function(player)
-		refreshESPPlayerList()
-		player.CharacterAdded:Connect(function()
-			task.wait(0.2)
-			if Toggles.PlayerESP and Toggles.PlayerESP.Value then
-				getOrCreateESP(player)
-			end
-		end)
-	end))
-
-	track("ESP_PlayerRemoving", Players.PlayerRemoving:Connect(function(player)
-		refreshESPPlayerList()
-		removePlayerESP(player)
-	end))
-
-	updateAllESP()
-end)
-
--- ==========================================
--- Show Speed: a billboard over every player showing how fast they are actually
--- moving in studs/s (XZ velocity, not Humanoid.WalkSpeed), so it also exposes
--- anyone moving faster than a normal player can. Anything past SPEED_LIMIT turns
--- red and gets tagged, which is the giveaway that they are speeding themselves
--- up. Standalone from the main Player ESP - it has its own loop and its own
--- billboards - and event driven the same way: one throttled pass while the
--- checkbox is on, nothing at all when it is off.
-do
-	local SPEED_LIMIT = 22.4
-				elseif entry.box then
-					entry.box.Visible = false
-				end
-
-				-- Throttled text and health updates (0 FPS drop)
-				if inRange and shouldThrottle then
-					if showDist then
-						local roundedDist = math.floor(dist)
-						if entry.lastDist ~= roundedDist then
-							entry.lastDist = roundedDist
-							entry.distLabel.Text = tostring(roundedDist) .. "m"
-						end
-						if not entry.distLabel.Visible then
-							entry.distLabel.Visible = true
-						end
-					else
-						if entry.distLabel.Visible then
-							entry.distLabel.Visible = false
-						end
-					end
-
-					if showHealth then
-						local curHealth = entry.hum.Health
-						if entry.lastHealth ~= curHealth then
-							entry.lastHealth = curHealth
-							local maxH = entry.hum.MaxHealth > 0 and entry.hum.MaxHealth or 100
-							local pct = math.clamp(curHealth / maxH, 0, 1)
-							entry.healthFill.Size = UDim2.new(pct, 0, 1, 0)
-							entry.healthFill.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 1, 1)
-						end
-						if not entry.healthBg.Visible then
-							entry.healthBg.Visible = true
-						end
-					else
-						if entry.healthBg.Visible then
-							entry.healthBg.Visible = false
-						end
-					end
-
-					if showHpText then
-						local curHealth = math.floor(entry.hum.Health)
-						local hpStr = tostring(curHealth) .. " HP"
-						if entry.hpText.Text ~= hpStr then
-							entry.hpText.Text = hpStr
-						end
-
-						-- Auto-heal detection: sample health once a second. A steady
-						-- +3/s gain sustained over several seconds only happens with
-						-- auto heal, so flag it and paint the number red.
-						if not entry.healLastTime then
-							entry.healLastTime = now
-							entry.healLastHealth = curHealth
-							entry.healStreak = 0
-						elseif now - entry.healLastTime >= 1 then
-							local delta = curHealth - entry.healLastHealth
-							entry.healLastTime = now
-							entry.healLastHealth = curHealth
-							if math.abs(delta - 3) <= 0.5 then
-								entry.healStreak = entry.healStreak + 1
-							else
-								entry.healStreak = 0
-							end
-							entry.healFlagged = entry.healStreak >= 3
-						end
-
-						local targetColor = entry.healFlagged and Color3.fromRGB(255, 60, 60) or Color3.fromRGB(0, 255, 120)
-						if entry.hpText.TextColor3 ~= targetColor then
-							entry.hpText.TextColor3 = targetColor
-						end
-
-						if not entry.hpText.Visible then
-							entry.hpText.Visible = true
-						end
-					else
-						if entry.hpText.Visible then
-							entry.hpText.Visible = false
-						end
-					end
-				end
-			else
-				if entry and entry.billboard and entry.billboard.Enabled then entry.billboard.Enabled = false end
-				if entry and entry.highlight and entry.highlight.Enabled then entry.highlight.Enabled = false end
-				if entry and entry.box and entry.box.Visible then entry.box.Visible = false end
-			end
-		end
-	end
-end
-
-Toggles.PlayerESP:OnChanged(function()
-	if updatePlayerESPVisibility then
-		updatePlayerESPVisibility()
-	end
-	disconnect("ESP_Loop")
-	disconnect("ESP_PlayerAdded")
-	disconnect("ESP_PlayerRemoving")
-	if not Toggles.PlayerESP.Value then
-		clearESP()
-		return
-	end
-
-	refreshESPPlayerList()
-	track("ESP_Loop", RunService.Heartbeat:Connect(updateAllESP))
+	track("ESP_Loop", RunService.RenderStepped:Connect(updateAllESP))
 
 	for _, player in ipairs(espPlayerList) do
 		if player ~= LocalPlayer then
@@ -16150,7 +16006,7 @@ do
 			return
 		end
 
-		track("SpeedESP_Loop", RunService.Heartbeat:Connect(updateSpeedESP))
+		track("SpeedESP_Loop", RunService.RenderStepped:Connect(updateSpeedESP))
 		track("SpeedESP_Removing", Players.PlayerRemoving:Connect(function(player)
 			destroySpeedEntry(player)
 		end))
@@ -16671,7 +16527,7 @@ function TSG_BuildWeatherGrid(config)
 	end
 
 	local lastCellPos = nil
-	WeatherOverrideConnection = RunService.Heartbeat:Connect(function()
+	WeatherOverrideConnection = RunService.RenderStepped:Connect(function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
 		local base = camera.CFrame.Position
@@ -16808,79 +16664,46 @@ if Toggles.ClearWeather then
 		end
 	end)
 end
-do
-	local touchFlingActive = false
+local touchFlingActive = false
+local function touchFlingLoop()
 	local movel = 0.1
-	local savedVel = Vector3.zero
-
-	local function stopTouchFling()
-		touchFlingActive = false
-		disconnect("TouchFling_Stepped")
-		disconnect("TouchFling_Heartbeat")
-		local char = LocalPlayer.Character
-		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	while touchFlingActive and Toggles.TouchFling.Value do
+		RunService.Heartbeat:Wait()
+		if not touchFlingActive then break end
+		local c = LocalPlayer.Character
+		local hrp = c and c:FindFirstChild("HumanoidRootPart")
 		if hrp then
-			hrp.AssemblyLinearVelocity = Vector3.zero
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.Velocity = Vector3.zero
-		end
-	end
-
-	local function startTouchFling()
-		stopTouchFling()
-		touchFlingActive = true
-
-		track("TouchFling_Stepped", RunService.Stepped:Connect(function()
-			if not touchFlingActive or not (Toggles.TouchFling and Toggles.TouchFling.Value) then
-				stopTouchFling()
-				return
-			end
-			local char = LocalPlayer.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			if not (char and hum and hum.Health > 0 and hrp) then return end
-
-			savedVel = hrp.AssemblyLinearVelocity
-			if savedVel.Magnitude > 500 then
-				savedVel = Vector3.zero
-			end
-
 			local power = (Options.TouchFlingPower and Options.TouchFlingPower.Value) or 100
-			local flingPower = math.max(power * 100, 2500)
-			local moveDir = (savedVel.Magnitude > 0.5 and savedVel.Unit) or hrp.CFrame.LookVector
-			local flingVel = moveDir * flingPower + Vector3.new(0, flingPower, 0)
-			local flingRot = Vector3.new(flingPower, flingPower, flingPower)
-
-			hrp.AssemblyLinearVelocity = flingVel
-			hrp.AssemblyAngularVelocity = flingRot
-			hrp.Velocity = flingVel
-		end))
-
-		track("TouchFling_Heartbeat", RunService.Heartbeat:Connect(function()
-			if not touchFlingActive then return end
-			local char = LocalPlayer.Character
-			local hrp = char and char:FindFirstChild("HumanoidRootPart")
-			if not hrp then return end
-
-			local restoreVel = savedVel + Vector3.new(0, movel, 0)
-			hrp.AssemblyLinearVelocity = restoreVel
-			hrp.AssemblyAngularVelocity = Vector3.zero
-			hrp.Velocity = restoreVel
+			local vel = hrp.Velocity
+			hrp.Velocity = vel * power + Vector3.new(0, power, 0)
+			RunService.RenderStepped:Wait()
+			if not touchFlingActive then break end
+			hrp.Velocity = vel
+			RunService.Stepped:Wait()
+			if not touchFlingActive then break end
+			hrp.Velocity = vel + Vector3.new(0, movel, 0)
 			movel = -movel
-		end))
+		end
 	end
 
-	Toggles.TouchFling:OnChanged(function()
-		if updateTouchFlingVisibility then
-			updateTouchFlingVisibility()
-		end
-		if Toggles.TouchFling.Value then
-			startTouchFling()
-		else
-			stopTouchFling()
-		end
-	end)
+	-- Cancel any leftover fling velocity so disabling never launches the player
+	local c = LocalPlayer.Character
+	local hrp = c and c:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+	end
 end
+
+Toggles.TouchFling:OnChanged(function()
+	if updateTouchFlingVisibility then
+		updateTouchFlingVisibility()
+	end
+	touchFlingActive = Toggles.TouchFling.Value
+	if touchFlingActive then
+		task.spawn(touchFlingLoop)
+	end
+end)
 
 -- Anti Fling (stops others from flinging your character)
 Toggles.AntiFling:OnChanged(function()
@@ -16888,7 +16711,6 @@ Toggles.AntiFling:OnChanged(function()
 	if Toggles.AntiFling.Value then
 		track("AntiFling", RunService.Heartbeat:Connect(function()
 			if not Toggles.AntiFling.Value then return end
-			if Toggles.TouchFling and Toggles.TouchFling.Value then return end
 			local char = getCharacter()
 			if not char then return end
 			local root = char:FindFirstChild("HumanoidRootPart")
