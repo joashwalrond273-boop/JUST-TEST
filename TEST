@@ -8995,12 +8995,20 @@ Toggles.Camlock:OnChanged(function()
 				hum.AutoRotate = true
 			end
 
-			-- Water Bypass: while the module is armed the camlock stays off
-			-- completely so the Aimlock has full control. The mouse is left to the
-			-- Aimlock loop instead of being forced back to default.
-			if isWaterBypassActive(inWater) then
+			-- The camlock is land-only: in the water it never takes the camera. Water
+			-- locking is the Aimlock's job (Fix Swim Motion). Standing down on any
+			-- water, not just while Fix Swim Motion is armed, is what stops the
+			-- camlock from grabbing the camera in water while Fix Swim Motion is off.
+			if inWater then
 				camlockTarget = nil
 				hum.AutoRotate = true
+				-- Leave the mouse to the Aimlock while it is running; otherwise hand
+				-- it back so the player is not left stuck in shiftlock in the water.
+				local aimlockArmed = (Toggles.WaterBypass and Toggles.WaterBypass.Value) or isCamlockListActive()
+				if not aimlockArmed then
+					UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+					UserInputService.MouseIconEnabled = true
+				end
 				return
 			end
 
