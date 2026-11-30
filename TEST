@@ -1472,18 +1472,18 @@ end
 -- Water Bypass helpers. Globals on purpose: the main chunk is already at Luau's
 -- 200-local register limit. The module counts as active while Fix Swim Motion is
 -- on AND the player is holding one of the tools picked in the camlock Spear /
--- Sword lists. It no longer requires actually being in water: equipping the
--- selected slot arms the aimbot on land as well.
+-- Sword lists while in water.
 function isHoldingWaterTool()
 	if isAdvanceSlotAllowed(Options.SpearSlot) then return true end
 	if isAdvanceSlotAllowed(Options.SwordSlot) then return true end
 	return false
 end
 
-function isWaterBypassActive()
+function isWaterBypassActive(inWater)
 	if not (Toggles.WaterBypass and Toggles.WaterBypass.Value) then return false end
 	if not isHoldingWaterTool() then return false end
-	return true
+	if inWater == nil then inWater = isInWater() end
+	return inWater
 end
 
 local function getCharacterFolder()
@@ -8671,11 +8671,11 @@ end)
 
 -- ==========================================
 -- Aimlock: locks the camera onto a single player. It runs while Water Bypass is
--- armed (Fix Swim Motion on + the selected Spear/Sword slot in hand), and
--- anywhere else while names are picked in the Blacklist (then it only locks onto
--- those names). While it is locked on, the camlock stands down, so the two never
--- fight over the camera. Blacklist names are therefore handled by the aimlock,
--- while the camlock keeps locking onto everyone else.
+-- armed (Fix Swim Motion on + the selected Spear/Sword slot in hand, in water),
+-- and anywhere else while names are picked in the Blacklist (then it only locks
+-- onto those names). While it is locked on, the camlock stands down, so the two
+-- never fight over the camera. Blacklist names are therefore handled by the
+-- aimlock, while the camlock keeps locking onto everyone else.
 -- Global on purpose: the main chunk is already at Luau's 200-local limit.
 AimlockTargetPlayer = nil
 do
@@ -8766,9 +8766,9 @@ do
 
 	local function aimlockStep()
 		-- Runs while Water Bypass is armed (Fix Swim Motion on + the selected
-		-- Spear/Sword slot in hand), and anywhere else while names are picked in
-		-- the Blacklist (then it only locks onto those names).
-		if not (isWaterBypassActive() or (isCamlockListActive() and isAdvanceSlotAllowed(Options.CamlockSlotSystemSlot))) then
+		-- Spear/Sword slot in hand, in water), and anywhere else while names are
+		-- picked in the Blacklist (then it only locks onto those names).
+		if not (isWaterBypassActive(TSG_SampleInWater()) or (isCamlockListActive() and isAdvanceSlotAllowed(Options.CamlockSlotSystemSlot))) then
 			AimlockTargetPlayer = nil
 			aimlockTarget = nil
 			aimlockNextPick = 0
@@ -8940,7 +8940,7 @@ Toggles.Camlock:OnChanged(function()
 			-- Water Bypass: while the module is armed the camlock stays off
 			-- completely so the Aimlock has full control. The mouse is left to the
 			-- Aimlock loop instead of being forced back to default.
-			if isWaterBypassActive() then
+			if isWaterBypassActive(inWater) then
 				camlockTarget = nil
 				hum.AutoRotate = true
 				return
