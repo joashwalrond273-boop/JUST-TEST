@@ -5072,22 +5072,6 @@ MainLeft:AddCheckbox("AntiAFK", {
 	Default = false,
 })
 
--- Anti-Void: if you fall below the map, drop you back onto the last place you
--- were standing instead of dying in the void.
-MainLeft:AddCheckbox("AntiVoid", {
-	Text = "Anti-Void",
-	Default = false,
-})
-
-MainLeft:AddSlider("AntiVoidLevel", {
-	Text = "Void Y Level",
-	Default = -60,
-	Min = -500,
-	Max = 0,
-	Rounding = 0,
-	Compact = true,
-})
-
 MainLeft:AddCheckbox("AutoJump", {
 	Text = "Auto Jump",
 	Default = false,
@@ -5188,6 +5172,22 @@ ImmuneTab:AddSlider("QuickVanishThreshold", {
 	Min = 5,
 	Max = 130,
 	Default = 35,
+	Rounding = 0,
+	Compact = true,
+})
+
+-- Anti-Void: if you fall below the map, drop you back onto the last place you
+-- were standing instead of dying in the void.
+ImmuneTab:AddCheckbox("AntiVoid", {
+	Text = "Anti-Void",
+	Default = false,
+})
+
+ImmuneTab:AddSlider("AntiVoidLevel", {
+	Text = "Void Y Level",
+	Default = -100,
+	Min = -500,
+	Max = 0,
 	Rounding = 0,
 	Compact = true,
 })
@@ -5864,7 +5864,7 @@ Toggles.AntiVoid:OnChanged(function()
 		local root = getRootPart()
 		if not (root and hum and hum.Health > 0) then return end
 		local pos = root.Position
-		local voidY = (Options.AntiVoidLevel and Options.AntiVoidLevel.Value) or -60
+		local voidY = (Options.AntiVoidLevel and Options.AntiVoidLevel.Value) or -100
 		if hum.FloorMaterial ~= Enum.Material.Air and pos.Y > voidY + 5 then
 			lastSafe = root.CFrame
 		end
@@ -7721,6 +7721,23 @@ SilentAimHK.Config:AddDropdown("SAHKPriorityMode", {
 	Default = "Crosshair",
 })
 
+-- Projectile Lead: aim ahead of a moving target by the time the shot takes to
+-- travel, so ranged/thrown hits land instead of trailing behind. Only useful for
+-- travel-time projectiles (arrows, thrown spears, guns); harmless for hitscan.
+SilentAimHK.Config:AddCheckbox("SAHKProjLead", {
+	Text = "Projectile Lead",
+	Default = false,
+})
+
+SilentAimHK.Config:AddSlider("SAHKProjSpeed", {
+	Text = "Projectile Speed",
+	Default = 150,
+	Min = 20,
+	Max = 1000,
+	Rounding = 0,
+	Compact = true,
+})
+
 SilentAimHK.Config:AddSlider("SAHKHitChance", {
 	Text = "Hit Chance",
 	Default = 100,
@@ -7745,23 +7762,6 @@ SilentAimHK.Config:AddSlider("SAHKResponsiveness", {
 	Min = 0.01,
 	Max = 2,
 	Rounding = 2,
-	Compact = true,
-})
-
--- Projectile Lead: aim ahead of a moving target by the time the shot takes to
--- travel, so ranged/thrown hits land instead of trailing behind. Only useful for
--- travel-time projectiles (arrows, thrown spears, guns); harmless for hitscan.
-SilentAimHK.Config:AddCheckbox("SAHKProjLead", {
-	Text = "Projectile Lead",
-	Default = false,
-})
-
-SilentAimHK.Config:AddSlider("SAHKProjSpeed", {
-	Text = "Projectile Speed",
-	Default = 150,
-	Min = 20,
-	Max = 1000,
-	Rounding = 0,
 	Compact = true,
 })
 
@@ -7794,7 +7794,13 @@ SilentAimHK.Config:AddButton({
 	end,
 })
 
-local CombatReach = Tabs.Combat:AddRightGroupbox("ADVANCE REACH", "expand")
+-- ADVANCE REACH is a tabbox: the REACH tab holds the core controls, the CONFIG
+-- tab next to it holds the preset / jitter / targeting options. The tabbox /
+-- config handles are globals on purpose: the main chunk is already at Luau's
+-- 200-local register limit.
+CombatReachTabBox = Tabs.Combat:AddRightTabbox()
+local CombatReach = CombatReachTabBox:AddTab("ADVANCE REACH", "expand")
+CombatReachConfig = CombatReachTabBox:AddTab("CONFIG", "settings")
 
 CombatReach:AddToggle("Reach", {
 	Text = "Reach",
@@ -7805,12 +7811,6 @@ CombatReach:AddDropdown("ReachTarget", {
 	Text = "Target Player",
 	Values = {"All"},
 	Default = "All",
-})
-
-CombatReach:AddDropdown("AdvancePreset", {
-	Text = "Advance PRESET",
-	Values = { "Sword", "Spear" },
-	Default = "",
 })
 
 CombatReach:AddSlider("ReachRange", {
@@ -7831,14 +7831,20 @@ CombatReach:AddSlider("ReachAngle", {
 	Compact = true,
 })
 
+CombatReachConfig:AddDropdown("AdvancePreset", {
+	Text = "Advance PRESET",
+	Values = { "Sword", "Spear" },
+	Default = "",
+})
+
 -- Adds a small random +/- offset to the reach distance each swing so the
 -- range is not perfectly constant (looks less mechanical).
-CombatReach:AddCheckbox("ReachJitter", {
+CombatReachConfig:AddCheckbox("ReachJitter", {
 	Text = "Reach Jitter",
 	Default = false,
 })
 
-CombatReach:AddSlider("ReachJitterAmount", {
+CombatReachConfig:AddSlider("ReachJitterAmount", {
 	Text = "Jitter Amount",
 	Default = 2,
 	Min = 0.5,
@@ -7847,13 +7853,13 @@ CombatReach:AddSlider("ReachJitterAmount", {
 	Compact = true,
 })
 
-CombatReach:AddCheckbox("ReachTeamCheck", {
+CombatReachConfig:AddCheckbox("ReachTeamCheck", {
 	Text = "Team Check",
 	Default = false,
 })
 
 -- Names picked here are skipped by the reach, on top of the Team Check above.
-CombatReach:AddDropdown("ReachIgnore", {
+CombatReachConfig:AddDropdown("ReachIgnore", {
 	Text = "Ignore List",
 	Values = {},
 	Default = {},
