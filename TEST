@@ -8990,18 +8990,14 @@ Toggles.Camlock:OnChanged(function()
 
 			local inWater = camlockInWater(LocalPlayer.Character, root)
 
-			-- Water Bypass: while the module is armed the camlock stays off
-			-- completely so the Aimlock has full control. The mouse is left to the
-			-- Aimlock loop instead of being forced back to default.
-			if isWaterBypassActive(inWater) then
-				camlockTarget = nil
-				hum.AutoRotate = true
-				return
-			end
-
-			-- The Aimlock is locked onto a Blacklist name: hand the camera over the
-			-- same way. It only holds a target while one of those names is in range,
-			-- so the camlock keeps working normally the rest of the time.
+			-- The swim aimbot (Fix Swim Motion) and the Blacklist aimlock both
+			-- publish the player they are locked onto through AimlockTargetPlayer.
+			-- While one of them actually holds a target the camlock stands down so
+			-- the two never fight over the camera. When neither has a target the
+			-- camlock keeps full control - on land AND in water - so Fix Swim
+			-- Motion never leaves the camera unattended (which used to happen on
+			-- land, where the loose water check made the camlock stand down while
+			-- the aimlock had nothing to lock).
 			if AimlockTargetPlayer then
 				camlockTarget = nil
 				hum.AutoRotate = true
