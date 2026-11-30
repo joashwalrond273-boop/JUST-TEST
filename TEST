@@ -5005,7 +5005,7 @@ MainLeft:AddSlider("AutoJumpStuds", {
 MainLeft:AddSlider("AutoJumpDelay", {
 	Text = "Auto Jump Delay",
 	Default = 0.25,
-	Min = 0.05,
+	Min = 0,
 	Max = 2,
 	Rounding = 2,
 	Compact = true,
@@ -5239,7 +5239,7 @@ do
 		refreshStatsLabel()
 		statsRunning = true
 
-		track("SessionStats_Loop", RunService.RenderStepped:Connect(function()
+		track("SessionStats_Loop", RunService.Heartbeat:Connect(function()
 			if not statsRunning or not statsLabel then return end
 
 			local now = tick()
@@ -5932,14 +5932,10 @@ function TSG_BossHitNamecall(previous, ...)
 			or rawequal(self, TSG.MeleeAI)
 			or rawequal(self, TSG.MeleeAnimalRemote)
 		if isMeleeHit then
-			local hitArgs = table.pack(select(2, ...))
 			task.defer(function()
 				pcall(function()
 					if Xeno_PlayHitSound then
 						Xeno_PlayHitSound()
-					end
-					if Xeno_PlayHitEffect then
-						Xeno_PlayHitEffect(hitArgs)
 					end
 				end)
 			end)
@@ -5949,15 +5945,14 @@ function TSG_BossHitNamecall(previous, ...)
 	return previous(...)
 end
 
--- True while the hit sound or hit effect would actually do something, so the
+-- True while the hit sound would actually do something, so the
 -- wrapper is not kept installed for a selection that is effectively off.
 function TSG_HitFeedbackActive()
 	if Toggles.HitSound and Toggles.HitSound.Value then
 		local sound = Options.HitSoundSelect and Options.HitSoundSelect.Value
 		if sound and sound ~= "None" then return true end
 	end
-	local effect = Options.HitEffectSelect and Options.HitEffectSelect.Value
-	return effect ~= nil and effect ~= "None"
+	return false
 end
 
 -- Registers the shared wrapper only while the boss blocker or the hit feedback
@@ -7952,7 +7947,7 @@ do
 		refreshShieldHud()
 		shieldHudRunning = true
 
-		track("ShieldHud_Loop", RunService.RenderStepped:Connect(function()
+		track("ShieldHud_Loop", RunService.Heartbeat:Connect(function()
 			if not shieldHudRunning or not shieldHudLabel then return end
 			refreshShieldHud()
 		end))
@@ -9032,6 +9027,14 @@ Toggles.Camlock:OnChanged(function()
 											otherPos.Z + pushDir.Z * minOutlineStuds
 										)
 
+										-- Actually move the character back out to the outline
+										-- distance. Cancelling velocity alone let fast approaches
+										-- and jumps-on-heads (where the horizontal distance is
+										-- near zero) slip straight inside it, so the corrected
+										-- position has to be written back to enforce the minimum
+										-- as a hard floor.
+										root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+
 										pcall(function()
 											local vel = root.AssemblyLinearVelocity or root.Velocity
 											if vel then
@@ -9157,45 +9160,46 @@ Toggles.Camlock:OnChanged(function()
 						root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
 					end
 
-					-- True Camera Interpolation (Smooth Lerp). In water this always
-					-- runs, since the body can't be turned to aim anymore.
-					if inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) then
-						local camera = workspace.CurrentCamera
-						if camera then
-							local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
-							local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
-							if aimPart then
-								local aimPos = aimPart.Position
-								-- Aim Prediction is built in (2) and Vertical Offset is 0,
-								-- so neither is exposed as a slider anymore.
-								local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
-								aimPos = aimPos + (targetVel * 0.2)
-								local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
-								local lerpFactor = math.clamp(smoothness, 0.01, 1)
+					-- The camera keeps the target horizontally centred so they can
+					-- never walk off the screen. It only runs while "Camera Lock"
+					-- is ticked, or in water where the body can't be turned to aim.
+					-- Up/down stays free on land; in water it also tracks up/down.
+					local camera = workspace.CurrentCamera
+					-- The camera is anchored to the local character's head, so the body
+					-- always sits in the middle of the screen (shiftlock) instead of the
+					-- camera turning in place and letting the character slide off.
+					local camHead = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")) or root
+					if camera and (inWater or (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value)) then
+						local aimPartName = (Options.CamlockAimPart and Options.CamlockAimPart.Value) or "Head"
+						local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+						if aimPart and camHead then
+							local aimPos = aimPart.Position
+							-- Aim Prediction is built in (2) and Vertical Offset is 0,
+							-- so neither is exposed as a slider anymore.
+							local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+							aimPos = aimPos + (targetVel * 0.2)
+							local smoothness = (Options.CamlockSmoothness and Options.CamlockSmoothness.Value) or 0.2
+							local lerpFactor = math.clamp(smoothness, 0.01, 1)
 
-								-- In water the lock is a pure aimbot: the camera follows the
-								-- target on both axes, so Free Pitch is ignored there.
-								if Toggles.CamlockFreePitch and Toggles.CamlockFreePitch.Value and not inWater then
-									-- Allow Look Down: interpolate only the yaw (horizontal aim) toward
-									-- the target so the player keeps full vertical (pitch) control
-									local curCF = camera.CFrame
-									local look = curCF.LookVector
-									local curYaw = math.atan2(-look.X, -look.Z)
-									local curPitch = math.asin(math.clamp(look.Y, -1, 1))
-
-									local toTarget = aimPos - curCF.Position
-									local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
-									if flatDir.Magnitude > 0.001 then
-										local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
-										local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
-										local newYaw = curYaw + (yawDelta * lerpFactor)
-										camera.CFrame = CFrame.new(curCF.Position) * CFrame.fromOrientation(curPitch, newYaw, 0)
-									end
-								else
-									-- Default lock: the camera fully follows the target (pitch included)
-									local desiredCF = CFrame.new(camera.CFrame.Position, aimPos)
-									camera.CFrame = camera.CFrame:Lerp(desiredCF, lerpFactor)
+							local curCF = camera.CFrame
+							local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
+							local toTarget = aimPos - curCF.Position
+							local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+							if flatDir.Magnitude > 0.001 then
+								local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+								local pitch = curPitch
+								if inWater then
+									local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
+									pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
 								end
+								local orient = CFrame.fromOrientation(pitch, targetYaw, 0)
+								-- Put the head on the camera's look ray so it stays pinned to
+								-- the centre of the screen while the enemy is tracked.
+								local headPos = camHead.Position
+								local camDist = (headPos - curCF.Position).Magnitude
+								if camDist < 4 then camDist = 4 end
+								if camDist > 30 then camDist = 30 end
+								camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
 							end
 						end
 					end
@@ -9374,7 +9378,7 @@ do
 			if clSlotSaved.Camlock ~= nil then
 				if Toggles.Camlock and Toggles.Camlock.Value ~= clSlotSaved.Camlock then
 					fromCLSlotSystem = true
-					Toggles.Camlock:SetValue(clSlotSaved.Camlock)
+					Toggles.Camlock:SetValue(clSlotSaved.)
 					fromCLSlotSystem = false
 				end
 				clSlotSaved.Camlock = nil
@@ -9407,7 +9411,7 @@ local function applySpearSwordSlot(slot)
 	local spearSlot = tonumber(Options.SpearSlot and Options.SpearSlot.Value) or 3
 	local swordSlot = tonumber(Options.SwordSlot and Options.SwordSlot.Value) or 5
 	if slotNum == spearSlot then
-		if Options.CamlockStuds then
+		if Options.Studs then
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
@@ -9418,7 +9422,7 @@ local function applySpearSwordSlot(slot)
 			Options.CamlockStuds:SetValue(17)
 		end
 		if Options.OutlineStuds then
-			Options.OutlineStuds:SetValue(1)
+			Options.OutlineStuds:SetValue(2)
 		end
 	end
 end
