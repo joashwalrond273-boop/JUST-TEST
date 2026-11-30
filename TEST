@@ -1293,14 +1293,42 @@ local function getCharacter()
 	return LocalPlayer.Character
 end
 
+-- Cached local character parts. getHumanoid()/getRootPart() are called ~20 times
+-- per frame by the feature loops, and each call used to run a
+-- FindFirstChild / FindFirstChildOfClass engine namecall. The results are cached
+-- per character and only re-resolved when the character respawns (or while the
+-- part is still missing, e.g. before it streams in). Globals on purpose: the
+-- main chunk is already at Luau's 200-local register limit.
+TSG_CharCacheChar = nil
+TSG_CharCacheHumanoid = nil
+TSG_CharCacheRoot = nil
+function TSG_RefreshCharParts()
+	local character = LocalPlayer.Character
+	TSG_CharCacheChar = character
+	TSG_CharCacheHumanoid = character and character:FindFirstChildOfClass("Humanoid") or nil
+	TSG_CharCacheRoot = character and character:FindFirstChild("HumanoidRootPart") or nil
+end
+TSG_RefreshCharParts()
+LocalPlayer.CharacterAdded:Connect(TSG_RefreshCharParts)
+
 local function getHumanoid()
-	local character = getCharacter()
-	return character and character:FindFirstChildOfClass("Humanoid")
+	local character = LocalPlayer.Character
+	if character ~= TSG_CharCacheChar then
+		TSG_RefreshCharParts()
+	elseif TSG_CharCacheHumanoid == nil and character ~= nil then
+		TSG_CharCacheHumanoid = character:FindFirstChildOfClass("Humanoid")
+	end
+	return TSG_CharCacheHumanoid
 end
 
 local function getRootPart()
-	local character = getCharacter()
-	return character and character:FindFirstChild("HumanoidRootPart")
+	local character = LocalPlayer.Character
+	if character ~= TSG_CharCacheChar then
+		TSG_RefreshCharParts()
+	elseif TSG_CharCacheRoot == nil and character ~= nil then
+		TSG_CharCacheRoot = character:FindFirstChild("HumanoidRootPart")
+	end
+	return TSG_CharCacheRoot
 end
 
 local function isAlive()
@@ -1345,11 +1373,43 @@ function TSG_SampleInWater()
 	return TSG_WaterSample
 end
 
+-- Cached equipped tool. isHoldingSelectedSlot() is called every frame by the
+-- slot-system loops and each call resolved the tool with a FindFirstChildOfClass
+-- engine namecall. Caching it per character and dropping the cache whenever a
+-- Tool enters/leaves the character keeps that engine call off the per-frame
+-- path. Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_HeldToolChar = nil
+TSG_HeldTool = nil
+TSG_HeldToolCached = false
+function TSG_RefreshHeldTool()
+	local character = LocalPlayer.Character
+	TSG_HeldToolChar = character
+	TSG_HeldTool = character and character:FindFirstChildOfClass("Tool") or nil
+	TSG_HeldToolCached = true
+end
+function TSG_WatchHeldTool(character)
+	if not character then return end
+	character.ChildAdded:Connect(function(child)
+		if child:IsA("Tool") then TSG_HeldToolCached = false end
+	end)
+	character.ChildRemoved:Connect(function(child)
+		if child:IsA("Tool") then TSG_HeldToolCached = false end
+	end)
+end
+TSG_RefreshHeldTool()
+TSG_WatchHeldTool(LocalPlayer.Character)
+LocalPlayer.CharacterAdded:Connect(function(character)
+	TSG_RefreshHeldTool()
+	TSG_WatchHeldTool(character)
+end)
+
 local function isHoldingSelectedSlot(selectedSlot)
 	if not selectedSlot then return false end
-	local character = getCharacter()
-	if not character then return false end
-	local tool = character:FindFirstChildOfClass("Tool")
+	local character = LocalPlayer.Character
+	if character ~= TSG_HeldToolChar or not TSG_HeldToolCached then
+		TSG_RefreshHeldTool()
+	end
+	local tool = TSG_HeldTool
 	if not tool then return false end
 
 	local slotStr = tostring(selectedSlot)
@@ -1410,21 +1470,20 @@ local function isAdvanceSlotAllowed(slotOption)
 end
 
 -- Water Bypass helpers. Globals on purpose: the main chunk is already at Luau's
--- 200-local register limit. The module only counts as active while in the water
--- AND holding one of the tools picked in the camlock Spear / Sword lists.
+-- 200-local register limit. The module counts as active while Fix Swim Motion is
+-- on AND the player is holding one of the tools picked in the camlock Spear /
+-- Sword lists. It no longer requires actually being in water: equipping the
+-- selected slot arms the aimbot on land as well.
 function isHoldingWaterTool()
 	if isAdvanceSlotAllowed(Options.SpearSlot) then return true end
 	if isAdvanceSlotAllowed(Options.SwordSlot) then return true end
 	return false
 end
 
-function isWaterBypassActive(inWater)
+function isWaterBypassActive()
 	if not (Toggles.WaterBypass and Toggles.WaterBypass.Value) then return false end
 	if not isHoldingWaterTool() then return false end
-	if inWater == nil then
-		inWater = isInWater()
-	end
-	return inWater
+	return true
 end
 
 local function getCharacterFolder()
@@ -6947,7 +7006,10 @@ function GetHeldToolId()
 	local id = tonumber(LocalPlayer:GetAttribute("equippedTool"))
 	if id then return id end
 	local character = LocalPlayer.Character
-	local tool = character and character:FindFirstChildOfClass("Tool")
+	if character ~= TSG_HeldToolChar or not TSG_HeldToolCached then
+		TSG_RefreshHeldTool()
+	end
+	local tool = TSG_HeldTool
 	if not tool then return nil end
 	local toolModel = tool:FindFirstChild("toolModel")
 	if toolModel then
@@ -8608,11 +8670,12 @@ Toggles.SmartSwing:OnChanged(function()
 end)
 
 -- ==========================================
--- Aimlock: locks the camera onto a single player. It runs in the water with
--- Water Bypass, and anywhere else while names are picked in the Blacklist (then
--- it only locks onto those names). While it is locked on, the camlock stands
--- down, so the two never fight over the camera. Blacklist names are therefore
--- handled by the aimlock, while the camlock keeps locking onto everyone else.
+-- Aimlock: locks the camera onto a single player. It runs while Water Bypass is
+-- armed (Fix Swim Motion on + the selected Spear/Sword slot in hand), and
+-- anywhere else while names are picked in the Blacklist (then it only locks onto
+-- those names). While it is locked on, the camlock stands down, so the two never
+-- fight over the camera. Blacklist names are therefore handled by the aimlock,
+-- while the camlock keeps locking onto everyone else.
 -- Global on purpose: the main chunk is already at Luau's 200-local limit.
 AimlockTargetPlayer = nil
 do
@@ -8702,11 +8765,10 @@ do
 	local aimlockNextPick = 0
 
 	local function aimlockStep()
-		-- Runs in the water with Water Bypass, and anywhere else while names are
-		-- picked in the Blacklist (then it only locks onto those names). The water
-		-- sample is throttled: isWaterBypassActive() would otherwise fire a
-		-- workspace raycast on every single frame.
-		if not (isWaterBypassActive(TSG_SampleInWater()) or (isCamlockListActive() and isAdvanceSlotAllowed(Options.CamlockSlotSystemSlot))) then
+		-- Runs while Water Bypass is armed (Fix Swim Motion on + the selected
+		-- Spear/Sword slot in hand), and anywhere else while names are picked in
+		-- the Blacklist (then it only locks onto those names).
+		if not (isWaterBypassActive() or (isCamlockListActive() and isAdvanceSlotAllowed(Options.CamlockSlotSystemSlot))) then
 			AimlockTargetPlayer = nil
 			aimlockTarget = nil
 			aimlockNextPick = 0
@@ -8875,10 +8937,10 @@ Toggles.Camlock:OnChanged(function()
 				hum.AutoRotate = true
 			end
 
-			-- Water Bypass: while in the water the camlock stays off completely so
-			-- the Aimlock has full control. The mouse is left to the Aimlock loop
-			-- instead of being forced back to default.
-			if isWaterBypassActive(inWater) then
+			-- Water Bypass: while the module is armed the camlock stays off
+			-- completely so the Aimlock has full control. The mouse is left to the
+			-- Aimlock loop instead of being forced back to default.
+			if isWaterBypassActive() then
 				camlockTarget = nil
 				hum.AutoRotate = true
 				return
@@ -9284,8 +9346,9 @@ do
 		if not (Toggles.CamlockSlotSystem and Toggles.CamlockSlotSystem.Value) then return end
 		if not isAlive() then return end
 
-		-- Water Bypass: for as long as the module is active the camlock slot
-		-- system stays off, so it never forces the camlock back on while swimming.
+		-- Water Bypass: for as long as the module is armed the camlock slot
+		-- system stays off, so it never forces the camlock back on while the
+		-- aimbot is holding the camera.
 		if isWaterBypassActive() then
 			if Toggles.Camlock and Toggles.Camlock.Value then
 				Toggles.Camlock:SetValue(false)
@@ -10701,12 +10764,21 @@ function SilentAimHK.sync()
 			-- also uses the wallbang path, so it needs the same sample.
 			if (Toggles.SAHKWallBang and Toggles.SAHKWallBang.Value)
 				or (Toggles.SAHKBulletTeleport and Toggles.SAHKBulletTeleport.Value) then
-				SilentAimHK.InWater = isInWater()
+				-- Throttled sample: isInWater() fires a workspace raycast and this
+				-- used to run on every single frame while WallBang / Bullet
+				-- Teleport was on. A 0.2s sample is plenty for a swim check.
+				SilentAimHK.InWater = TSG_SampleInWater()
 			end
 			-- Same idea for the mouse guard: keep the "weapon in hand" sample up to
 			-- date here so the mouse interception below never has to do item-data
-			-- lookups while the game is reading Mouse.Target.
-			SilentAimHK.HeldWeapon = IsHoldingWeapon()
+			-- lookups while the game is reading Mouse.Target. IsHoldingWeapon()
+			-- hits the item database and runs string.find, so it is only recomputed
+			-- when the equipped tool id actually changes.
+			local heldId = GetHeldToolId()
+			if heldId ~= SilentAimHK.HeldWeaponId then
+				SilentAimHK.HeldWeaponId = heldId
+				SilentAimHK.HeldWeapon = IsHoldingWeapon()
+			end
 			-- Slot System sample, also refreshed off the hook's stack. With the
 			-- Slot System off this is simply true, so silent aim is unrestricted.
 			SilentAimHK.SlotAllowed = (not (Toggles.SAHKSlotSystem and Toggles.SAHKSlotSystem.Value))
@@ -11563,8 +11635,9 @@ Options.FastPVPDirection:OnChanged(function()
 
 	track("FastPVP", RunService.Heartbeat:Connect(function()
 		local character = getCharacter()
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		-- Reuse the cached root/humanoid instead of two engine lookups per frame.
+		local root = getRootPart()
+		local humanoid = getHumanoid()
 		if root and humanoid then
 			local isSwimming = humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater")
 			if isSwimming then
@@ -15623,7 +15696,7 @@ local function getOrCreateESP(player)
 			character = character,
 			root = root,
 			hum = hum,
-			billboard = billboard,
+			head = character:FindFirstChild("Head"),
 			nameLabel = nameLabel,
 			distLabel = distLabel,
 			healthBg = healthBg,
@@ -15643,6 +15716,7 @@ local function getOrCreateESP(player)
 	else
 		entry.root = root
 		entry.hum = hum
+		entry.head = character:FindFirstChild("Head")
 		if entry.billboard and entry.billboard.Adornee ~= root then
 			entry.billboard.Adornee = root
 		end
@@ -15720,7 +15794,13 @@ local function updateAllESP()
 					if entry.box then
 						local rootPos, onScreen = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position)
 						if onScreen then
-							local head = entry.character:FindFirstChild("Head")
+							-- Cache the Head part: this ran a FindFirstChild for every
+							-- player on every ESP tick. It only changes on respawn.
+							local head = entry.head
+							if not head or not head.Parent then
+								head = entry.character:FindFirstChild("Head")
+								entry.head = head
+							end
 							local headPos = head and workspace.CurrentCamera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)) or Vector3.new(rootPos.X, rootPos.Y - 20, 0)
 							local legPos = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
 							local height = math.abs(headPos.Y - legPos.Y)
@@ -15949,10 +16029,19 @@ do
 
 		for _, player in ipairs(TSG_PlayerList) do
 			if player ~= LocalPlayer then
-				local char = player.Character
-				local root = char and char:FindFirstChild("HumanoidRootPart")
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local entry = speedESPs[player]
+				local char = player.Character
+				-- Reuse the cached character/root/hum while the same character is
+				-- alive: this used to run two FindFirstChild calls per player on
+				-- every tick just to discover nothing had changed.
+				local root, hum
+				if entry and entry.char == char and entry.root and entry.root.Parent then
+					root = entry.root
+					hum = entry.hum
+				else
+					root = char and char:FindFirstChild("HumanoidRootPart")
+					hum = char and char:FindFirstChildOfClass("Humanoid")
+				end
 
 				if not root or not hum or hum.Health <= 0 or not char.Parent then
 					if entry and entry.billboard.Enabled then
@@ -15965,6 +16054,9 @@ do
 						destroySpeedEntry(player)
 						entry = createSpeedEntry(player, root)
 					end
+					entry.char = char
+					entry.root = root
+					entry.hum = hum
 
 					local dist = myPos and (root.Position - myPos).Magnitude or 0
 					local inRange = dist <= maxDist
