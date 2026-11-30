@@ -1509,9 +1509,9 @@ local function isAdvanceSlotAllowed(slotOption)
 end
 
 -- Water Bypass helpers. Globals on purpose: the main chunk is already at Luau's
--- 200-local register limit. The module counts as active while Fix Swim Motion is
--- on AND the player is holding one of the tools picked in the camlock Spear /
--- Sword lists while in water.
+-- 200-local register limit. Fix Swim Motion is built in, so the module counts as
+-- active while the player is holding one of the tools picked in the camlock
+-- Spear / Sword lists while in water.
 function isHoldingWaterTool()
 	if isAdvanceSlotAllowed(Options.SpearSlot) then return true end
 	if isAdvanceSlotAllowed(Options.SwordSlot) then return true end
@@ -1519,7 +1519,6 @@ function isHoldingWaterTool()
 end
 
 function isWaterBypassActive(inWater)
-	if not (Toggles.WaterBypass and Toggles.WaterBypass.Value) then return false end
 	if not isHoldingWaterTool() then return false end
 	if inWater == nil then inWater = isInWater() end
 	return inWater
@@ -6480,8 +6479,8 @@ CombatCamlock:AddDropdown("CamlockPlayerList", {
 	AllowNull = true,
 })
 
--- Names picked in the Blacklist are aimed by the Aimlock, so keep its loop in
--- sync: it only needs to run while the list has something in it.
+-- Names picked in the Blacklist are aimed by the Aimlock. Its loop now runs all
+-- the time (Fix Swim Motion is built in), so this is just a no-op safety sync.
 Options.CamlockPlayerList:OnChanged(function()
 	if TSG_AimlockSync then TSG_AimlockSync() end
 end)
@@ -6544,10 +6543,9 @@ CombatCamlockConfig:AddCheckbox("CamlockFreePitch", {
 	Default = false,
 })
 
-CombatCamlockConfig:AddCheckbox("WaterBypass", {
-	Text = "Fix Swim Motion",
-	Default = true,
-})
+-- Fix Swim Motion is built into the aimbot now (no toggle). The swim aimbot
+-- always arms while one of the Spear/Sword slots below is in hand and the
+-- player is in water; there is nothing to switch on or off.
 
 -- Field of view for the swim aimbot: only targets inside this cone in front of
 -- the camera are picked up. 360° disables the restriction.
@@ -6560,23 +6558,12 @@ CombatCamlockConfig:AddSlider("WaterBypassFOV", {
 	Compact = true,
 })
 
--- The Aimbot FOV slider only shows while Fix Swim Motion is on. The aim part is
--- shared with the camlock ("Aim Part" below), so there is no separate swim one.
+-- The Aimbot FOV slider always shows now that Fix Swim Motion is built in. The
+-- aim part is shared with the camlock ("Aim Part" below), so there is no
+-- separate swim one.
 if Options.WaterBypassFOV and Options.WaterBypassFOV.SetVisible then
-	Options.WaterBypassFOV:SetVisible(Toggles.WaterBypass.Value and true or false)
+	Options.WaterBypassFOV:SetVisible(true)
 end
-
-Toggles.WaterBypass:OnChanged(function()
-	if Options.WaterBypassFOV and Options.WaterBypassFOV.SetVisible then
-		Options.WaterBypassFOV:SetVisible(Toggles.WaterBypass.Value and true or false)
-	end
-	if updatePVPModulesVisibility then
-		updatePVPModulesVisibility()
-	end
-	-- Start/stop the aimlock loop, which only needs to run while Water Bypass is
-	-- on or the Camlock Blacklist has names in it.
-	if TSG_AimlockSync then TSG_AimlockSync() end
-end)
 
 CombatCamlockConfig:AddSlider("CamlockSmoothness", {
 	Text = "Camera Smoothness",
@@ -7372,7 +7359,9 @@ updatePVPModulesVisibility = function()
 	local isCam = (Toggles.Camlock and Toggles.Camlock.Value) or false
 	local isCamLerp = (Toggles.CamlockCameraLerp and Toggles.CamlockCameraLerp.Value) or false
 	local isCLSlot = (Toggles.CamlockSlotSystem and Toggles.CamlockSlotSystem.Value) or false
-	local isWaterBypass = (Toggles.WaterBypass and Toggles.WaterBypass.Value) or false
+	-- Fix Swim Motion is built in, so the swim aimbot (its aim part and the
+	-- Spear/Sword slot pickers) is always available.
+	local isWaterBypass = true
 
 	local isOutline = isCam and ((Toggles.Outline and Toggles.Outline.Value) or (Toggles.Cutline and Toggles.Cutline.Value) or false)
 
@@ -8712,12 +8701,13 @@ Toggles.SmartSwing:OnChanged(function()
 end)
 
 -- ==========================================
--- Aimlock: locks the camera onto a single player. It runs while Water Bypass is
--- armed (Fix Swim Motion on + the selected Spear/Sword slot in hand, in water),
--- and anywhere else while names are picked in the Blacklist (then it only locks
--- onto those names). While it is locked on, the camlock stands down, so the two
--- never fight over the camera. Blacklist names are therefore handled by the
--- aimlock, while the camlock keeps locking onto everyone else.
+-- Aimlock: locks the camera onto a single player. The swim aimbot (Fix Swim
+-- Motion, now built in) arms it while the selected Spear/Sword slot is in hand
+-- and the player is in water; it also runs anywhere while names are picked in
+-- the Blacklist (then it only locks onto those names). While it is locked on,
+-- the camlock stands down, so the two never fight over the camera. Blacklist
+-- names are therefore handled by the aimlock, while the camlock keeps locking
+-- onto everyone else.
 -- Global on purpose: the main chunk is already at Luau's 200-local limit.
 AimlockTargetPlayer = nil
 do
@@ -8807,9 +8797,9 @@ do
 	local aimlockNextPick = 0
 
 	local function aimlockStep()
-		-- Runs while Water Bypass is armed (Fix Swim Motion on + the selected
-		-- Spear/Sword slot in hand, in water), and anywhere else while names are
-		-- picked in the Blacklist (then it only locks onto those names).
+		-- Runs while the swim aimbot is armed (Fix Swim Motion, built in: the
+		-- selected Spear/Sword slot in hand, in water), and anywhere else while
+		-- names are picked in the Blacklist (then it only locks onto those names).
 		if not (isWaterBypassActive(TSG_SampleInWater()) or (isCamlockListActive() and isAdvanceSlotAllowed(Options.CamlockSlotSystemSlot))) then
 			AimlockTargetPlayer = nil
 			aimlockTarget = nil
@@ -8860,29 +8850,16 @@ do
 		camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
 	end
 
-	-- The aimlock can only do anything while Water Bypass is on or names are
-	-- picked in the Camlock Blacklist, so the loop is only connected while one of
-	-- those is true instead of running a callback every frame forever. Global on
-	-- purpose: it is also called from the Water Bypass toggle and the Camlock
-	-- Blacklist dropdown handlers.
+	-- Fix Swim Motion is built in now, so the aimlock loop always runs; it only
+	-- does anything while the swim aimbot is armed (in water with a Spear/Sword
+	-- slot in hand) or the Camlock Blacklist has names in it. Global on purpose:
+	-- it is also called from the Camlock Blacklist dropdown handler.
 	local aimlockConnected = false
 	function TSG_AimlockSync()
-		-- isCamlockListActive is declared lower down the file, so it can still be
-		-- nil when this runs during load. Guard it so the load-time call below
-		-- never errors out (which would skip every tab built after COMBAT).
-		local should = (Toggles.WaterBypass and Toggles.WaterBypass.Value)
-			or (isCamlockListActive and isCamlockListActive())
-		if should == aimlockConnected then return end
-		aimlockConnected = should
+		if aimlockConnected then return end
+		aimlockConnected = true
 		disconnect("Aimlock")
-		if should then
-			track("Aimlock", RunService.RenderStepped:Connect(aimlockStep))
-		else
-			AimlockTargetPlayer = nil
-			aimlockTarget = nil
-			aimlockNextPick = 0
-			aimlockReleaseMouse()
-		end
+		track("Aimlock", RunService.RenderStepped:Connect(aimlockStep))
 	end
 	TSG_AimlockSync()
 end
