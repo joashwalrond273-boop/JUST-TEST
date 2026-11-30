@@ -1340,6 +1340,39 @@ end
 -- already at Luau's 200-local register limit, so no extra top-level locals.
 WaterRayParams = RaycastParams.new()
 WaterRayParams.FilterType = Enum.RaycastFilterType.Exclude
+-- RaycastParams ignores water by default, so the ray below never actually hit
+-- the sea - it only ever saw the sea bed, which made every water check fail.
+-- Turning it on lets the raycast detect the water surface as well.
+WaterRayParams.IgnoreWater = false
+
+-- The sea in this game is a custom Gerstner wave system, so the Humanoid does
+-- not always enter the engine Swimming state and the surface is not always
+-- raycastable terrain. WalkOnWater already reads the true surface height from
+-- the game's own Gerstner module; reuse it so "in water" is accurate here too.
+-- The module is required once (off the render loop, so it can never stall a
+-- frame) and cached on a global - the main chunk is at its local limit.
+TSG_WaterHeightLookup = nil
+task.spawn(function()
+	local gerstner = ReplicatedStorage:WaitForChild("Gerstner", 30)
+	local heightLookup = gerstner and gerstner:WaitForChild("HeightLookup", 30)
+	if not heightLookup then return end
+	local ok, result = pcall(require, heightLookup)
+	if ok and result then
+		TSG_WaterHeightLookup = result
+	end
+end)
+
+function TSG_WaterHeight(pos)
+	local lookup = TSG_WaterHeightLookup
+	if not lookup then return nil end
+	local ok, height = pcall(function()
+		return lookup.Lookup(pos, "PRECISE", false)
+	end)
+	if ok and typeof(height) == "number" then
+		return height
+	end
+	return nil
+end
 
 function isInWater()
 	local character = getCharacter()
@@ -1352,6 +1385,12 @@ function isInWater()
 	end
 	local root = getRootPart()
 	if not root then return false end
+	-- Authoritative check for this game's custom water: submerged below the
+	-- wave surface at the character's position.
+	local waterHeight = TSG_WaterHeight(root.Position)
+	if waterHeight and root.Position.Y <= waterHeight + 1 then
+		return true
+	end
 	WaterRayParams.FilterDescendantsInstances = { character }
 	local below = workspace:Raycast(root.Position, Vector3.new(0, -15, 0), WaterRayParams)
 	return below ~= nil and below.Material == Enum.Material.Water
@@ -7437,17 +7476,20 @@ updatePVPModulesVisibility = function()
 			Toggles.SpearSword.Holder.Visible = isCam
 		end
 	end
+	-- The Spear/Sword slot pickers drive the Camlock PRESET, but the swim aimbot
+	-- (Fix Swim Motion) also arms from them, so show them whenever either is on.
 	local isSpear = isCam and ((Toggles.SpearSword and Toggles.SpearSword.Value) or false)
+	local showSpearSword = isSpear or isWaterBypass
 	if Options.SpearSlot then
-		Options.SpearSlot.Visible = isSpear
+		Options.SpearSlot.Visible = showSpearSword
 		if Options.SpearSlot.Holder then
-			Options.SpearSlot.Holder.Visible = isSpear
+			Options.SpearSlot.Holder.Visible = showSpearSword
 		end
 	end
 	if Options.SwordSlot then
-		Options.SwordSlot.Visible = isSpear
+		Options.SwordSlot.Visible = showSpearSword
 		if Options.SwordSlot.Holder then
-			Options.SwordSlot.Holder.Visible = isSpear
+			Options.SwordSlot.Holder.Visible = showSpearSword
 		end
 	end
 	local isPull = (Toggles.CamlockPull and Toggles.CamlockPull.Value) or false
@@ -8894,14 +8936,11 @@ Toggles.Camlock:OnChanged(function()
 
 		-- Anything water related counts as "in water": swimming, treading on the
 		-- surface, or walking/floating on it. There the camlock must leave the
-		-- body completely alone and only move the camera. The downward raycast
-		-- used to run on every single frame; it is now cached and refreshed a few
-		-- times a second, which removes a per-frame raycast while in the water.
+		-- body completely alone and only move the camera. The check delegates to
+		-- isInWater() (the one place that knows this game's custom Gerstner sea)
+		-- and is cached a few times a second so it never runs every frame.
 		local camlockWaterCache = false
 		local camlockWaterNext = 0
-
-		local camlockRayParams = RaycastParams.new()
-		camlockRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 		local function camlockInWater(character, root)
 			local h = character and character:FindFirstChildOfClass("Humanoid")
@@ -8914,13 +8953,7 @@ Toggles.Camlock:OnChanged(function()
 				return camlockWaterCache
 			end
 			camlockWaterNext = now + 0.2
-			if not root then
-				camlockWaterCache = false
-				return false
-			end
-			camlockRayParams.FilterDescendantsInstances = { character }
-			local below = workspace:Raycast(root.Position, Vector3.new(0, -15, 0), camlockRayParams)
-			camlockWaterCache = below ~= nil and below.Material == Enum.Material.Water
+			camlockWaterCache = isInWater()
 			return camlockWaterCache
 		end
 
@@ -15051,6 +15084,82 @@ TSG_AntiLagGroup:AddCheckbox("DisableEffects", {
 			if v:IsA("PostEffect") then
 				v.Enabled = not state
 			end
+		end
+	end,
+})
+
+-- Remembers each part's original shadow state so switching the toggle back off
+-- restores it. Weak keys so destroyed parts don't pile up. Global on purpose:
+-- the main chunk is at Luau's 200-local register limit.
+TSG_ShadowRestore = setmetatable({}, { __mode = "k" })
+-- Obsidian fires the callback once on creation with the default value. Without
+-- this guard the toggle would switch the game's sun shadows back on at load
+-- even though the user never touched it.
+TSG_ShadowApplied = false
+
+TSG_AntiLagGroup:AddCheckbox("DisableShadows", {
+	Text = "Disable All Shadows",
+	Default = false,
+	Callback = function(state)
+		if state == TSG_ShadowApplied then return end
+		TSG_ShadowApplied = state
+		disconnect("DisableShadows_New")
+
+		local lighting = game:GetService("Lighting")
+		-- Don't switch the sun shadows back on if another performance toggle
+		-- already wants them off.
+		local otherHolds = (Toggles.DisableRenderFog and Toggles.DisableRenderFog.Value)
+			or (Toggles.LowGraphics and Toggles.LowGraphics.Value)
+		pcall(function()
+			lighting.GlobalShadows = not state and not otherHolds
+		end)
+
+		local function killShadow(v)
+			if v:IsA("BasePart") then
+				TSG_ShadowRestore[v] = v.CastShadow
+				pcall(function() v.CastShadow = false end)
+			elseif v:IsA("Light") then
+				TSG_ShadowRestore[v] = v.Shadows
+				pcall(function() v.Shadows = false end)
+			end
+		end
+
+		if state then
+			-- Walk the tree one node at a time (like Low Textures) so a big map
+			-- doesn't hitch the frame while every part loses its shadow.
+			task.spawn(function()
+				local stack = { workspace }
+				local processed = 0
+				while #stack > 0 do
+					if not (Toggles.DisableShadows and Toggles.DisableShadows.Value) then break end
+					local node = table.remove(stack)
+					for _, child in ipairs(node:GetChildren()) do
+						killShadow(child)
+						stack[#stack + 1] = child
+					end
+					processed = processed + 1
+					if processed % 300 == 0 then task.wait() end
+				end
+			end)
+
+			-- Catch anything streamed in later (new parts, characters, props).
+			track("DisableShadows_New", workspace.DescendantAdded:Connect(function(v)
+				if not (Toggles.DisableShadows and Toggles.DisableShadows.Value) then return end
+				killShadow(v)
+			end))
+		else
+			for part, original in pairs(TSG_ShadowRestore) do
+				pcall(function()
+					if part and part.Parent then
+						if part:IsA("BasePart") then
+							part.CastShadow = original
+						elseif part:IsA("Light") then
+							part.Shadows = original
+						end
+					end
+				end)
+			end
+			table.clear(TSG_ShadowRestore)
 		end
 	end,
 })
