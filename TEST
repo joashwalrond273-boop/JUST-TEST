@@ -17240,6 +17240,7 @@ do
 	end
 
 	local function startEmoteFling()
+		if flingActive then return end
 		local char = LocalPlayer.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -17270,7 +17271,7 @@ do
 			local timeout = tick() + 300
 			while flingActive and not animStopped and tick() < timeout do
 				RunService.Heartbeat:Wait()
-				if not (flingActive and Toggles.Dropkick and Toggles.Dropkick.Value) then break end
+				if not flingActive then break end
 
 				local c = LocalPlayer.Character
 				local r = c and c:FindFirstChild("HumanoidRootPart")
@@ -17283,7 +17284,7 @@ do
 				r.AssemblyAngularVelocity = Vector3.new(100000 * flip, 100000 * flip, 100000 * flip)
 
 				RunService.RenderStepped:Wait()
-				if not (flingActive and Toggles.Dropkick and Toggles.Dropkick.Value) then break end
+				if not flingActive then break end
 
 				if dir.Magnitude > 0 then
 					r.AssemblyLinearVelocity = Vector3.new(dir.X * FLING_SPEED, -2, dir.Z * FLING_SPEED)
@@ -17294,26 +17295,31 @@ do
 			end
 
 			stopEmoteFling()
-			if Toggles.Dropkick and Toggles.Dropkick.Value then
-				Toggles.Dropkick:SetValue(false)
-			end
 		end)
 	end
 
+	-- Fires a single fling using the currently selected animation. Both the menu
+	-- checkbox and the on-screen button route through here.
+	TSG_DropkickFire = function()
+		if not (Toggles.Dropkick and Toggles.Dropkick.Value) then return end
+		stopEmoteFling()
+		task.spawn(startEmoteFling)
+	end
+
 	Toggles.Dropkick:OnChanged(function()
-		if Toggles.Dropkick.Value then
-			stopEmoteFling()
-			task.spawn(startEmoteFling)
-		else
+		-- The checkbox just arms Dropkick (which reveals the on-screen button);
+		-- the fling itself is fired by tapping the button. Unchecking cancels
+		-- any fling that is currently running.
+		if not Toggles.Dropkick.Value then
 			stopEmoteFling()
 		end
 	end)
 end
 
 -- ============================================================================
--- On-screen Dropkick button: a draggable HUD button that taps the Dropkick
--- checkbox for you, so the fling can be fired without opening the menu (handy
--- on mobile). Tap to toggle, drag to move it.
+-- On-screen Dropkick button: styled to match the hub's other HUD panels. It
+-- only appears while the Dropkick checkbox is armed, tapping it fires a fling
+-- with the animation picked in the dropdown, and dragging moves it around.
 -- ============================================================================
 do
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -17329,32 +17335,31 @@ do
 		local button = Instance.new("TextButton")
 		button.Name = "Dropkick"
 		button.Position = UDim2.new(0, 16, 0, 200)
-		button.Size = UDim2.new(0, 92, 0, 30)
+		button.Size = UDim2.new(0, 100, 0, 30)
 		button.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-		button.BackgroundTransparency = 0.2
+		button.BackgroundTransparency = 0.25
 		button.BorderSizePixel = 0
 		button.AutoButtonColor = false
 		button.Font = Enum.Font.Code
 		button.TextSize = 12
-		button.TextColor3 = Color3.fromRGB(230, 230, 230)
+		button.TextColor3 = Color3.fromRGB(0, 244, 255)
 		button.Text = "DROPKICK"
+		button.Visible = false
 		button.Parent = gui
 
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
+		corner.CornerRadius = UDim.new(0, 5)
 		corner.Parent = button
 
 		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(120, 120, 120)
-		stroke.Transparency = 0.3
+		stroke.Color = Color3.fromRGB(0, 244, 255)
+		stroke.Transparency = 0.4
 		stroke.Thickness = 1
 		stroke.Parent = button
 
-		-- Lights up while the fling is active.
+		-- Only shown while the Dropkick checkbox is armed.
 		local function refresh()
-			local on = Toggles.Dropkick and Toggles.Dropkick.Value
-			stroke.Color = on and Color3.fromRGB(0, 244, 255) or Color3.fromRGB(120, 120, 120)
-			button.TextColor3 = on and Color3.fromRGB(0, 244, 255) or Color3.fromRGB(230, 230, 230)
+			button.Visible = (Toggles.Dropkick and Toggles.Dropkick.Value) or false
 		end
 
 		local dragging, dragStart, dragPos, moved = false, nil, nil, false
@@ -17381,9 +17386,7 @@ do
 		button.MouseButton1Click:Connect(function()
 			-- A drag should not also fire the fling.
 			if moved then return end
-			if Toggles.Dropkick then
-				Toggles.Dropkick:SetValue(not Toggles.Dropkick.Value)
-			end
+			if TSG_DropkickFire then TSG_DropkickFire() end
 		end)
 
 		Toggles.Dropkick:OnChanged(refresh)
