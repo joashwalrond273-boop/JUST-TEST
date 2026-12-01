@@ -17291,15 +17291,15 @@ do
 		local button = Instance.new("TextButton")
 		button.Name = "Dropkick"
 		button.Position = UDim2.new(0, 16, 0, 200)
-		button.Size = UDim2.new(0, 100, 0, 30)
+		button.Size = UDim2.new(0, 72, 0, 24)
 		button.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 		button.BackgroundTransparency = 0.25
 		button.BorderSizePixel = 0
 		button.AutoButtonColor = false
-		button.Font = Enum.Font.Code
-		button.TextSize = 12
+		button.Font = Enum.Font.Jura
+		button.TextSize = 11
 		button.TextColor3 = Color3.fromRGB(0, 244, 255)
-		button.Text = "DROPKICK"
+		button.Text = "FLING"
 		button.Visible = false
 		button.Parent = gui
 
