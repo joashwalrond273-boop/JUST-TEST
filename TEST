@@ -5011,6 +5011,22 @@ FlingTab:AddCheckbox("AntiFling", {
 	Default = false,
 })
 
+FlingTab:AddDivider()
+
+-- Dropkick (Emote Fling): plays the picked animation and then hammers the
+-- character's root velocity so anyone stood next to you is launched. The
+-- dropdown below picks which preset animation is played.
+FlingTab:AddCheckbox("Dropkick", {
+	Text = "Dropkick",
+	Default = false,
+})
+
+FlingTab:AddDropdown("FlingAnim", {
+	Text = "Fling Animation",
+	Values = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" },
+	Default = "Dropkick",
+})
+
 updateTouchFlingVisibility = function()
 	if Options.TouchFlingPower then
 		Options.TouchFlingPower.Visible = true
@@ -17181,6 +17197,119 @@ Toggles.AntiFling:OnChanged(function()
 	end
 end)
 
+-- ============================================================================
+-- Dropkick / Emote Fling: plays the picked animation, then each frame throws
+-- the character's root velocity to an extreme value so anyone stood right next
+-- to you gets launched. It runs for the length of the animation (or until the
+-- checkbox is turned back off), then restores normal physics.
+-- ============================================================================
+TSG_FlingAnims = {
+	["Dropkick"] = "133566007754001",
+	["Dropkicking [TRENDY]"] = "90717656419568",
+	["Tenna Kick"] = "118139885865308",
+	["MMA Kick"] = "88347541858075",
+	["Slap"] = "108225134235478",
+	["Slap2"] = "78221709455150",
+	["Push"] = "135890160317037",
+	["Push2"] = "82070755455634",
+}
+
+do
+	-- Kept inside a do-block so these locals do not eat into the main chunk's
+	-- already-tight Luau register budget.
+	local flingActive = false
+	local flingTrack = nil
+	local FLING_SPEED = 16
+
+	local function flingReset()
+		local char = LocalPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+
+	local function stopEmoteFling()
+		flingActive = false
+		if flingTrack then
+			pcall(function() flingTrack:Stop() end)
+			flingTrack = nil
+		end
+		flingReset()
+	end
+
+	local function startEmoteFling()
+		local char = LocalPlayer.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if not (hum and hrp) then return end
+
+		local animName = (Options.FlingAnim and Options.FlingAnim.Value) or "Dropkick"
+		local assetId = TSG_FlingAnims[animName] or TSG_FlingAnims.Dropkick
+
+		local anim = Instance.new("Animation")
+		anim.AnimationId = "rbxassetid://" .. assetId
+
+		local animator = hum:FindFirstChildOfClass("Animator") or hum
+		local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
+		if not ok or not track then return end
+
+		flingActive = true
+		flingTrack = track
+
+		local animStopped = false
+		track.Stopped:Once(function() animStopped = true end)
+
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = false
+		track:Play()
+
+		task.spawn(function()
+			local flip = 1
+			local timeout = tick() + 300
+			while flingActive and not animStopped and tick() < timeout do
+				RunService.Heartbeat:Wait()
+				if not (flingActive and Toggles.Dropkick and Toggles.Dropkick.Value) then break end
+
+				local c = LocalPlayer.Character
+				local r = c and c:FindFirstChild("HumanoidRootPart")
+				local h = c and c:FindFirstChildOfClass("Humanoid")
+				if not (r and h) or h.Health <= 0 then break end
+
+				local dir = h.MoveDirection
+				flip = flip * -1
+				r.AssemblyLinearVelocity = Vector3.new(100000 * flip, 0, 100000 * flip)
+				r.AssemblyAngularVelocity = Vector3.new(100000 * flip, 100000 * flip, 100000 * flip)
+
+				RunService.RenderStepped:Wait()
+				if not (flingActive and Toggles.Dropkick and Toggles.Dropkick.Value) then break end
+
+				if dir.Magnitude > 0 then
+					r.AssemblyLinearVelocity = Vector3.new(dir.X * FLING_SPEED, -2, dir.Z * FLING_SPEED)
+				else
+					r.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
+				end
+				r.AssemblyAngularVelocity = Vector3.zero
+			end
+
+			stopEmoteFling()
+			if Toggles.Dropkick and Toggles.Dropkick.Value then
+				Toggles.Dropkick:SetValue(false)
+			end
+		end)
+	end
+
+	Toggles.Dropkick:OnChanged(function()
+		if Toggles.Dropkick.Value then
+			stopEmoteFling()
+			task.spawn(startEmoteFling)
+		else
+			stopEmoteFling()
+		end
+	end)
+end
+
 -- Attach Script Logic
 local function updateAttachPlayerList()
 	local list = {}
@@ -18159,6 +18288,9 @@ Library:OnUnload(function()
 	if Toggles.AntiFling and Toggles.AntiFling.Value then
 		Toggles.AntiFling:SetValue(false)
 	end
+	if Toggles.Dropkick and Toggles.Dropkick.Value then
+		Toggles.Dropkick:SetValue(false)
+	end
 	if Toggles.InfiniteBackpack and Toggles.InfiniteBackpack.Value then
 		Toggles.InfiniteBackpack:SetValue(false)
 	end
@@ -18236,6 +18368,9 @@ Library:OnUnload(function()
 	end
 	if Toggles.AntiFling and Toggles.AntiFling.Value then
 		Toggles.AntiFling:SetValue(false)
+	end
+	if Toggles.Dropkick and Toggles.Dropkick.Value then
+		Toggles.Dropkick:SetValue(false)
 	end
 	if Toggles.NoBearTrapDMG and Toggles.NoBearTrapDMG.Value then
 		Toggles.NoBearTrapDMG:SetValue(false)
