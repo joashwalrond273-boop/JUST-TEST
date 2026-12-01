@@ -17324,11 +17324,20 @@ end
 do
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if playerGui then
+		-- Clear any leftover button GUI from a previous run so a stale, always
+		-- visible copy never lingers when Dropkick is off.
+		for _, child in ipairs(playerGui:GetChildren()) do
+			if child:IsA("ScreenGui") and (child.Name == "XenoDropkickButton" or child:FindFirstChild("Dropkick")) then
+				child:Destroy()
+			end
+		end
+
 		local gui = Instance.new("ScreenGui")
 		gui.Name = "XenoDropkickButton"
 		gui.ResetOnSpawn = false
 		gui.IgnoreGuiInset = true
 		gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		gui.Enabled = false
 		gui.Parent = playerGui
 		TSG_DropkickButtonGui = gui
 
@@ -17359,7 +17368,9 @@ do
 
 		-- Only shown while the Dropkick checkbox is armed.
 		local function refresh()
-			button.Visible = (Toggles.Dropkick and Toggles.Dropkick.Value) or false
+			local on = (Toggles.Dropkick and Toggles.Dropkick.Value) or false
+			gui.Enabled = on
+			button.Visible = on
 		end
 
 		local dragging, dragStart, dragPos, moved = false, nil, nil, false
