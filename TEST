@@ -5006,13 +5006,6 @@ FlingTab:AddSlider("TouchFlingPower", {
 
 FlingTab:AddDivider()
 
-FlingTab:AddCheckbox("AntiFling", {
-	Text = "Anti Fling",
-	Default = false,
-})
-
-FlingTab:AddDivider()
-
 -- Dropkick (Emote Fling): plays the picked animation and then hammers the
 -- character's root velocity so anyone stood next to you is launched. The
 -- dropdown below picks which preset animation is played.
@@ -5025,6 +5018,13 @@ FlingTab:AddDropdown("FlingAnim", {
 	Text = "Fling Animation",
 	Values = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" },
 	Default = "Dropkick",
+})
+
+FlingTab:AddDivider()
+
+FlingTab:AddCheckbox("AntiFling", {
+	Text = "Anti Fling",
+	Default = false,
 })
 
 updateTouchFlingVisibility = function()
@@ -17310,6 +17310,87 @@ do
 	end)
 end
 
+-- ============================================================================
+-- On-screen Dropkick button: a draggable HUD button that taps the Dropkick
+-- checkbox for you, so the fling can be fired without opening the menu (handy
+-- on mobile). Tap to toggle, drag to move it.
+-- ============================================================================
+do
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if playerGui then
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "XenoDropkickButton"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		gui.Parent = playerGui
+		TSG_DropkickButtonGui = gui
+
+		local button = Instance.new("TextButton")
+		button.Name = "Dropkick"
+		button.Position = UDim2.new(0, 16, 0, 200)
+		button.Size = UDim2.new(0, 92, 0, 30)
+		button.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+		button.BackgroundTransparency = 0.2
+		button.BorderSizePixel = 0
+		button.AutoButtonColor = false
+		button.Font = Enum.Font.Code
+		button.TextSize = 12
+		button.TextColor3 = Color3.fromRGB(230, 230, 230)
+		button.Text = "DROPKICK"
+		button.Parent = gui
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = button
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(120, 120, 120)
+		stroke.Transparency = 0.3
+		stroke.Thickness = 1
+		stroke.Parent = button
+
+		-- Lights up while the fling is active.
+		local function refresh()
+			local on = Toggles.Dropkick and Toggles.Dropkick.Value
+			stroke.Color = on and Color3.fromRGB(0, 244, 255) or Color3.fromRGB(120, 120, 120)
+			button.TextColor3 = on and Color3.fromRGB(0, 244, 255) or Color3.fromRGB(230, 230, 230)
+		end
+
+		local dragging, dragStart, dragPos, moved = false, nil, nil, false
+		button.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				moved = false
+				dragStart = input.Position
+				dragPos = button.Position
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
+		button.InputChanged:Connect(function(input)
+			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+				local delta = input.Position - dragStart
+				if math.abs(delta.X) > 4 or math.abs(delta.Y) > 4 then moved = true end
+				button.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + delta.X, dragPos.Y.Scale, dragPos.Y.Offset + delta.Y)
+			end
+		end)
+		button.MouseButton1Click:Connect(function()
+			-- A drag should not also fire the fling.
+			if moved then return end
+			if Toggles.Dropkick then
+				Toggles.Dropkick:SetValue(not Toggles.Dropkick.Value)
+			end
+		end)
+
+		Toggles.Dropkick:OnChanged(refresh)
+		refresh()
+	end
+end
+
 -- Attach Script Logic
 local function updateAttachPlayerList()
 	local list = {}
@@ -18480,6 +18561,12 @@ Library:OnUnload(function()
 
 	pcall(function()
 		if fovCircle then fovCircle:Remove() end
+	end)
+	pcall(function()
+		if TSG_DropkickButtonGui then
+			TSG_DropkickButtonGui:Destroy()
+			TSG_DropkickButtonGui = nil
+		end
 	end)
 	for name in pairs(Connections) do
 		disconnect(name)
