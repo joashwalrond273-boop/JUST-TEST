@@ -3778,7 +3778,10 @@ do
 		-- Glue the pieces back onto the head every frame, and make sure the
 		-- game doesn't weld them to the head itself
 		local lastCheck = 0
-		track("XenoCosmetic_Loop", RunService.RenderStepped:Connect(function()
+		-- Heartbeat, not RenderStepped: this only re-glues the cosmetic parts to the
+		-- head (and bails early when the head has not moved), so it has no reason to
+		-- run on - and delay - the render thread.
+		track("XenoCosmetic_Loop", RunService.Heartbeat:Connect(function()
 			followHead()
 
 			local now = os.clock()
@@ -15147,12 +15150,16 @@ end
 -- impact point. This keeps the feedback but tones it down - the flash is dimmed
 -- and the impact particle is cleaned up sooner, which is a little easier on the
 -- GPU (and the eyes) while still showing you landed the hit.
+local hitHighlightCons = {}
 VisualFPS:AddCheckbox("ReduceHitEffects", {
 	Text = "Reduce Hit Effects",
 	Default = false,
 	Callback = function(state)
 		disconnect("ReduceHitEffects_Misc")
-		disconnect("ReduceHitEffects_Highlight")
+		for _, con in ipairs(hitHighlightCons) do
+			pcall(function() con:Disconnect() end)
+		end
+		table.clear(hitHighlightCons)
 		if not state then return end
 
 		-- The impact burst is cloned into workspace.misc as "PlayerHitEffect".
@@ -15190,17 +15197,39 @@ VisualFPS:AddCheckbox("ReduceHitEffects", {
 			end))
 		end)
 
-		-- The game's hit flash is a fill-only Highlight (OutlineTransparency = 1).
-		-- Our own ESP / boss highlights all keep an outline, so this leaves them
-		-- untouched - only the hit flash gets dimmed.
-		track("ReduceHitEffects_Highlight", workspace.DescendantAdded:Connect(function(v)
-			if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
-			if v:IsA("Highlight") and v.OutlineTransparency >= 0.99 then
-				pcall(function()
-					v.FillColor = v.FillColor:Lerp(Color3.new(0, 0, 0), 0.5)
-				end)
-			end
-		end))
+		-- The game's hit flash is a fill-only Highlight (OutlineTransparency = 1)
+		-- created on the victim's character. Our own ESP / boss highlights all keep
+		-- an outline, so this leaves them untouched - only the hit flash gets dimmed.
+		-- We watch each character's descendants instead of all of workspace: a global
+		-- DescendantAdded fires for every part the game streams in, which is real
+		-- load on a busy server, while highlights only ever land on characters.
+		local watchedChars = {}
+		local function watchHitChar(char)
+			if not char or watchedChars[char] then return end
+			watchedChars[char] = true
+			table.insert(hitHighlightCons, char.DescendantAdded:Connect(function(v)
+				if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
+				if v:IsA("Highlight") and v.OutlineTransparency >= 0.99 then
+					pcall(function()
+						v.FillColor = v.FillColor:Lerp(Color3.new(0, 0, 0), 0.5)
+					end)
+				end
+			end))
+		end
+
+		local function watchHitPlayer(plr)
+			if plr.Character then watchHitChar(plr.Character) end
+			table.insert(hitHighlightCons, plr.CharacterAdded:Connect(function(char)
+				if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
+					watchHitChar(char)
+				end
+			end))
+		end
+
+		for _, plr in ipairs(Players:GetPlayers()) do
+			watchHitPlayer(plr)
+		end
+		table.insert(hitHighlightCons, Players.PlayerAdded:Connect(watchHitPlayer))
 	end,
 })
 
@@ -16997,7 +17026,9 @@ function TSG_BuildWeatherGrid(config)
 	end
 
 	local lastCellPos = nil
-	WeatherOverrideConnection = RunService.RenderStepped:Connect(function()
+	-- Heartbeat, not RenderStepped: rewriting the weather cells has nothing to do
+	-- with the current frame, so it should not run on - and delay - the render thread.
+	WeatherOverrideConnection = RunService.Heartbeat:Connect(function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
 		local base = camera.CFrame.Position
@@ -17268,7 +17299,11 @@ do
 
 		task.spawn(function()
 			local flip = 1
-			local timeout = tick() + 300
+			-- Fallback only: the loop normally ends when the emote animation stops.
+			-- A runaway 300s cap used to leave the velocity flip hammering the
+			-- physics engine for minutes if the animation never fired Stopped, which
+			-- is a huge source of client lag, so keep it short.
+			local timeout = tick() + 8
 			while flingActive and not animStopped and tick() < timeout do
 				RunService.Heartbeat:Wait()
 				if not flingActive then break end
