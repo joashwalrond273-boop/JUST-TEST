@@ -15145,94 +15145,6 @@ do
 	})
 end
 
--- Reduce Hit Effects: when you hit a player, the game's hitIndicators script
--- flashes them with a Highlight and spawns a PlayerHitEffect particle at the
--- impact point. This keeps the feedback but tones it down - the flash is dimmed
--- and the impact particle is cleaned up sooner, which is a little easier on the
--- GPU (and the eyes) while still showing you landed the hit.
-local hitHighlightCons = {}
-VisualFPS:AddCheckbox("ReduceHitEffects", {
-	Text = "Reduce Hit Effects",
-	Default = false,
-	Callback = function(state)
-		disconnect("ReduceHitEffects_Misc")
-		for _, con in ipairs(hitHighlightCons) do
-			pcall(function() con:Disconnect() end)
-		end
-		table.clear(hitHighlightCons)
-		if not state then return end
-
-		-- The impact burst is cloned into workspace.misc as "PlayerHitEffect".
-		local function isHitEffect(v)
-			if not v or not v.Parent then return false end
-			return v.Name:lower():find("hit") ~= nil
-		end
-
-		local function toneDownEffect(v)
-			if not isHitEffect(v) then return end
-			pcall(function()
-				for _, d in ipairs(v:GetDescendants()) do
-					if d:IsA("ParticleEmitter") then
-						-- Same particle, just softer and shorter lived.
-						d.Transparency = NumberSequence.new(0.5)
-						d.Lifetime = NumberSequence.new(0.12)
-						d.Rate = 0
-					end
-				end
-				-- Clear it out before the game's own 0.4s delay.
-				task.delay(0.12, function()
-					if v and v.Parent then pcall(function() v:Destroy() end) end
-				end)
-			end)
-		end
-
-		task.spawn(function()
-			local misc = workspace:FindFirstChild("misc") or workspace:WaitForChild("misc", 10)
-			if not misc then return end
-			if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
-			track("ReduceHitEffects_Misc", misc.ChildAdded:Connect(function(v)
-				if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
-					toneDownEffect(v)
-				end
-			end))
-		end)
-
-		-- The game's hit flash is a fill-only Highlight (OutlineTransparency = 1)
-		-- created on the victim's character. Our own ESP / boss highlights all keep
-		-- an outline, so this leaves them untouched - only the hit flash gets dimmed.
-		-- We watch each character's descendants instead of all of workspace: a global
-		-- DescendantAdded fires for every part the game streams in, which is real
-		-- load on a busy server, while highlights only ever land on characters.
-		local watchedChars = {}
-		local function watchHitChar(char)
-			if not char or watchedChars[char] then return end
-			watchedChars[char] = true
-			table.insert(hitHighlightCons, char.DescendantAdded:Connect(function(v)
-				if not (Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value) then return end
-				if v:IsA("Highlight") and v.OutlineTransparency >= 0.99 then
-					pcall(function()
-						v.FillColor = v.FillColor:Lerp(Color3.new(0, 0, 0), 0.5)
-					end)
-				end
-			end))
-		end
-
-		local function watchHitPlayer(plr)
-			if plr.Character then watchHitChar(plr.Character) end
-			table.insert(hitHighlightCons, plr.CharacterAdded:Connect(function(char)
-				if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
-					watchHitChar(char)
-				end
-			end))
-		end
-
-		for _, plr in ipairs(Players:GetPlayers()) do
-			watchHitPlayer(plr)
-		end
-		table.insert(hitHighlightCons, Players.PlayerAdded:Connect(watchHitPlayer))
-	end,
-})
-
 VisualFPS:AddCheckbox("FullBright", {
 	Text = "Full Bright",
 	Default = false,
@@ -18456,9 +18368,6 @@ Library:OnUnload(function()
 	end
 	if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
 		Toggles.RemoveEmitters:SetValue(false)
-	end
-	if Toggles.ReduceHitEffects and Toggles.ReduceHitEffects.Value then
-		Toggles.ReduceHitEffects:SetValue(false)
 	end
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
