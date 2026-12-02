@@ -3438,87 +3438,6 @@ MiscGroup:AddButton({
 	end,
 })
 
--- ==========================================
--- PLACE ANYWHERE
--- ==========================================
--- The hammer's StructurePlacer module recomputes a "can place" flag every frame
--- and refuses the build whenever the spot is invalid ("Too far away!",
--- "Cannot build in air!", "Inside of terrain!", "Too close to another
--- Player!", ...). While this is ticked we wrap the module's canBuild() gate so
--- it always reports valid, and keep the module's internal validity flag forced
--- true so the ghost stays green - the structure drops wherever the hammer is
--- aimed instead of being blocked. The warning text may still flash briefly, but
--- the placement goes through.
-MiscGroup:AddCheckbox("PlaceAnywhere", {
-	Text = "Place Anywhere",
-	Default = false,
-})
-
--- Applies or removes the override. Global on purpose: the main chunk is already
--- at Luau's 200-local register limit.
-function TSG_PlaceAnywhereApply(on)
-	local placer = TSG_PlaceAnywhereModule
-	if not placer then
-		local moduleScript = resolvePath(ReplicatedStorage, "modules", "game", "StructurePlacer")
-		if not moduleScript then return false end
-		local ok, required = pcall(require, moduleScript)
-		if not ok or type(required) ~= "table" then return false end
-		placer = required
-		TSG_PlaceAnywhereModule = placer
-		TSG_PlaceAnywhereOriginal = placer.canBuild
-		-- canBuild() closes over the module's validity BoolValue; grab it so we
-		-- can also force the preview highlight to stay valid.
-		local index = 1
-		while true do
-			local upName, upValue = debug.getupvalue(placer.canBuild, index)
-			if upName == nil then break end
-			if typeof(upValue) == "Instance" and upValue:IsA("BoolValue") then
-				TSG_PlaceAnywhereValidBool = upValue
-				break
-			end
-			index = index + 1
-		end
-	end
-
-	if on then
-		placer.canBuild = TSG_PlaceAnywhereCanBuild
-	elseif TSG_PlaceAnywhereOriginal and placer.canBuild == TSG_PlaceAnywhereCanBuild then
-		placer.canBuild = TSG_PlaceAnywhereOriginal
-	end
-	return true
-end
-
-function TSG_PlaceAnywhereCanBuild(...)
-	if Toggles.PlaceAnywhere and Toggles.PlaceAnywhere.Value then
-		return true
-	end
-	if TSG_PlaceAnywhereOriginal then
-		return TSG_PlaceAnywhereOriginal(...)
-	end
-	return false
-end
-
-Toggles.PlaceAnywhere:OnChanged(function()
-	disconnect("PlaceAnywhere")
-	if not Toggles.PlaceAnywhere.Value then
-		TSG_PlaceAnywhereApply(false)
-		return
-	end
-
-	if not TSG_PlaceAnywhereApply(true) then
-		Library:Notify({ Title = "Place Anywhere", Description = "StructurePlacer module not found.", Time = 3 })
-		Toggles.PlaceAnywhere:SetValue(false)
-		return
-	end
-
-	track("PlaceAnywhere", TSG_LoopConnect(function()
-		local validBool = TSG_PlaceAnywhereValidBool
-		if validBool and validBool.Value ~= true then
-			validBool.Value = true
-		end
-	end))
-end)
-
 Xeno_PlayHitSound = function()
 	pcall(function()
 		if not (Toggles.HitSound and Toggles.HitSound.Value) then return end
@@ -15033,8 +14952,26 @@ end
 do
 	local PBR_TYPES = { SurfaceAppearance = true, Texture = true, Decal = true }
 
+	-- The ocean has to stay see-through. Flattening the map to Plastic turned the
+	-- water parts into solid blue slabs, so anything that reads as water - by
+	-- name, by a glassy material, or by a translucent blue tint - is skipped
+	-- here, along with its PBR textures, so the sea keeps its clear look.
+	local function isWater(v)
+		if not v or not v.Parent then return false end
+		local n = v.Name:lower()
+		if n:find("water") or n:find("ocean") or n:find("sea") then return true end
+		if v:IsA("BasePart") then
+			local m = v.Material
+			if m == Enum.Material.Glass or m == Enum.Material.ForceField then return true end
+			local c = v.Color
+			if v.Transparency > 0.1 and c.B > c.R + 0.15 and c.B > c.G + 0.05 then return true end
+		end
+		return false
+	end
+
 	local function simplifyObject(v)
 		if not v or not v.Parent then return end
+		if isWater(v) or isWater(v.Parent) then return end
 		local c = v.ClassName
 		if c == "MeshPart" or c == "Part" or c == "WedgePart" or c == "CornerWedgePart" or c == "TrussPart" then
 			if v.Material ~= Enum.Material.Plastic then
@@ -18670,9 +18607,6 @@ Library:OnUnload(function()
 	end
 	if Toggles.SilentAimHK and Toggles.SilentAimHK.Value then
 		Toggles.SilentAimHK:SetValue(false)
-	end
-	if Toggles.PlaceAnywhere and Toggles.PlaceAnywhere.Value then
-		Toggles.PlaceAnywhere:SetValue(false)
 	end
 	pcall(restoreAirBubbles)
 
