@@ -18055,11 +18055,12 @@ SaveManager:LoadAutoloadConfig()
 TSG_ApplyUIBackgroundTransparency(Options.UIBackgroundTransparency.Value / 100)
 TSG_ApplyBackgroundColorTransparency(Options.UIBackgroundColorTransparency.Value / 100)
 
--- Backdrop gradient: the window backdrop keeps its dark theme colour at the top
--- and bleeds into a soft light blue towards the bottom. It is a translucent
--- overlay parented to the backdrop frames with ZIndex 0 so it paints on top of
--- the frame's own background but stays behind the groupboxes / labels, which
--- keeps the controls the theme colours while the empty window space fades blue.
+-- Backdrop tint: only a very slight brightening towards the bottom of the
+-- window - the backdrop keeps its dark theme colour and gains a faint light
+-- blue wash near the bottom edge. It is a translucent overlay parented to the
+-- backdrop frames with ZIndex 0 so it paints on top of the frame's own
+-- background but stays behind the groupboxes / labels, which keeps the controls
+-- the theme colours.
 do
 	local function addBackdropGradient(host)
 		if not host then
@@ -18068,7 +18069,7 @@ do
 
 		local overlay = Instance.new("Frame")
 		overlay.Name = "TSG_BackdropGradient"
-		overlay.BackgroundColor3 = Color3.fromRGB(120, 185, 255)
+		overlay.BackgroundColor3 = Color3.fromRGB(140, 190, 245)
 		overlay.BorderSizePixel = 0
 		overlay.Size = UDim2.new(1, 0, 1, 0)
 		overlay.Position = UDim2.new(0, 0, 0, 0)
@@ -18083,11 +18084,11 @@ do
 		gradient.Name = "Fade"
 		gradient.Rotation = 90 -- top -> bottom
 		gradient.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
-		-- Invisible at the top (the backdrop colour shows through) fading to a
-		-- visible light blue at the bottom.
+		-- Almost invisible at the top, easing in to a faint light blue only at
+		-- the very bottom so the change stays subtle.
 		gradient.Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(1, 0.45),
+			NumberSequenceKeypoint.new(1, 0.85),
 		})
 		gradient.Parent = overlay
 
