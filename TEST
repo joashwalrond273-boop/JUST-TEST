@@ -14798,9 +14798,9 @@ MerchantsGroup:AddButton({
 -- ==========================================
 local VisualLeft = Tabs.Visuals:AddLeftGroupbox("PLAYER ESP", "scan-eye")
 local VisualFPS = Tabs.Visuals:AddRightGroupbox("FPS BOOSTER", "zap")
--- NO LAG hosts the heavier perf toggles. Kept global on purpose:
+-- CULLING hosts the heavier perf toggles. Kept global on purpose:
 -- the main chunk is already at Luau's 200-local register limit.
-TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("NO LAG", "wind")
+TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("CULLING", "wind")
 
 -- ==========================================
 -- Flips CastShadow on every part of one character. The old code opened a fresh
@@ -14824,6 +14824,25 @@ local function setPlayerShadows(castShadow)
 	end
 end
 
+-- Master-switch helpers. Declared up here because the Performance Profile and
+-- Aggressive Mode controls now live in the CULLING box, which is built earlier
+-- than this helper's original location. Globals on purpose: the main chunk is at
+-- Luau's 200-local register limit.
+TSG_NL_KEYS = {
+	"NL_Materials", "NL_Fire", "NL_Billboard",
+	"NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations",
+	"NL_Throttle", "NL_GC", "NL_Streaming",
+}
+
+function TSG_NLSetMany(list, state)
+	for _, key in ipairs(list) do
+		local toggle = Toggles[key]
+		if toggle then
+			toggle:SetValue(state)
+		end
+	end
+end
+
 do
 	local PBR_TYPES = { SurfaceAppearance = true, Texture = true, Decal = true }
 
@@ -14843,7 +14862,7 @@ do
 	end
 
 	VisualFPS:AddCheckbox("LowTextures", {
-		Text = "Low Textures PBR",
+		Text = "Low / Disable Textures",
 		Default = false,
 		Callback = function(state)
 			disconnect("LowTextures")
@@ -14940,6 +14959,46 @@ VisualFPS:AddCheckbox("DisableRenderFog", {
 		end
 	end,
 })
+
+-- Fire Effects: relocated here so it sits under Disable Render Fog. Implemented
+-- standalone instead of via the shared CULLING engine because this checkbox
+-- belongs to the FPS BOOSTER box, which is created before that engine exists.
+do
+	local fireOrig = setmetatable({}, { __mode = "k" })
+	local function applyFire(inst)
+		if inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke") then
+			if fireOrig[inst] == nil then
+				fireOrig[inst] = inst.Enabled
+			end
+			pcall(function() inst.Enabled = false end)
+		end
+	end
+
+	VisualFPS:AddCheckbox("NL_Fire", {
+		Text = "Disable Fire Effects",
+		Default = false,
+		Callback = function(state)
+			disconnect("NL_Fire_Added")
+			if state then
+				for _, inst in ipairs(workspace:GetDescendants()) do
+					applyFire(inst)
+				end
+				track("NL_Fire_Added", workspace.DescendantAdded:Connect(function(inst)
+					if Toggles.NL_Fire and Toggles.NL_Fire.Value then
+						applyFire(inst)
+					end
+				end))
+			else
+				for inst, old in pairs(fireOrig) do
+					if inst.Parent then
+						pcall(function() inst.Enabled = old end)
+					end
+				end
+				table.clear(fireOrig)
+			end
+		end,
+	})
+end
 
 VisualFPS:AddCheckbox("NoWaterBlur", {
 	Text = "No Water Blur",
@@ -15196,6 +15255,23 @@ pcall(function()
 	if oldCC then oldCC:Destroy() end
 end)
 
+TSG_AntiLagGroup:AddDropdown("NL_Profile", {
+	Text = "Performance Profile",
+	Values = { "Off", "Balanced", "FPS", "Max" },
+	Default = "Off",
+	Callback = function(value)
+		if not TSG_NLSetMany then return end
+		local profiles = {
+			Off = {},
+			Balanced = { "NL_Materials", "NL_Fire", "NL_Billboard" },
+			FPS = { "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds" },
+			Max = { "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
+		}
+		TSG_NLSetMany(TSG_NL_KEYS, false)
+		TSG_NLSetMany(profiles[value] or {}, true)
+	end,
+})
+
 TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 	Text = "Uncap FPS",
 	Default = false,
@@ -15213,6 +15289,14 @@ TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 		pcall(function()
 			setfflag("TaskSchedulerTargetFps", tostring(cap))
 		end)
+	end,
+})
+
+TSG_AntiLagGroup:AddCheckbox("NL_Throttle", {
+	Text = "Throttle Updates",
+	Default = false,
+	Callback = function(state)
+		TSG_NLThrottle = state == true
 	end,
 })
 
@@ -15717,6 +15801,16 @@ TSG_AntiLagGroup:AddCheckbox("LowGraphics", {
 	Default = false,
 })
 
+TSG_AntiLagGroup:AddCheckbox("NL_Aggressive", {
+	Text = "Aggressive Mode",
+	Default = false,
+	Callback = function(state)
+		if state and TSG_NLSetMany then
+			TSG_NLSetMany({ "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_GC" }, true)
+		end
+	end,
+})
+
 -- ==========================================
 -- NO LAG CONFIG (opposite column) + shared engine
 -- ==========================================
@@ -15827,21 +15921,12 @@ function TSG_NLSimple(id, matches, prop, value, text)
 end
 
 -- ---- Rendering ----
-TSG_NLSimple("NL_Textures", function(inst)
-	return inst:IsA("Decal") or inst:IsA("Texture")
-end, "Transparency", 1, "Disable Textures")
-
+-- Low/Disable Textures is the combined LowTextures toggle in FPS BOOSTER,
+-- Disable Fire Effects now sits under Disable Render Fog, and Disable Lights was
+-- removed.
 TSG_NLSimple("NL_Materials", function(inst)
 	return inst:IsA("BasePart")
 end, "Material", Enum.Material.Plastic, "Disable Materials")
-
-TSG_NLSimple("NL_Lights", function(inst)
-	return inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")
-end, "Enabled", false, "Disable Lights")
-
-TSG_NLSimple("NL_Fire", function(inst)
-	return inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke")
-end, "Enabled", false, "Disable Fire Effects")
 
 TSG_NLSimple("NL_Billboard", function(inst)
 	if not inst:IsA("BillboardGui") then return false end
@@ -15961,15 +16046,6 @@ do
 	})
 end
 
--- ---- Throttle heavy update loops (same effect as Boost Performance) ----
-TSG_NoLagBox:AddCheckbox("NL_Throttle", {
-	Text = "Throttle Updates",
-	Default = false,
-	Callback = function(state)
-		TSG_NLThrottle = state == true
-	end,
-})
-
 -- ---- Garbage-collector hint ----
 do
 	local conn = nil
@@ -15996,55 +16072,24 @@ do
 	})
 end
 
--- ---- Master switches ----
-TSG_NoLagBox:AddDivider()
-
-TSG_NL_KEYS = {
-	"NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard",
-	"NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations",
-	"NL_Throttle", "NL_GC", "NL_Streaming",
-}
-
-function TSG_NLSetMany(list, state)
-	for _, key in ipairs(list) do
-		local toggle = Toggles[key]
-		if toggle then
-			toggle:SetValue(state)
-		end
-	end
-end
-
-TSG_NoLagBox:AddCheckbox("NL_Aggressive", {
-	Text = "Aggressive Mode",
-	Default = false,
-	Callback = function(state)
-		if state then
-			TSG_NLSetMany({ "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_GC" }, true)
-		end
-	end,
-})
-
-TSG_NoLagBox:AddDropdown("NL_Profile", {
-	Text = "Performance Profile",
-	Values = { "Off", "Balanced", "FPS", "Max" },
-	Default = "Off",
-	Callback = function(value)
-		local profiles = {
-			Off = {},
-			Balanced = { "NL_Textures", "NL_Lights", "NL_Fire", "NL_Billboard" },
-			FPS = { "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds" },
-			Max = { "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
-		}
-		TSG_NLSetMany(TSG_NL_KEYS, false)
-		TSG_NLSetMany(profiles[value] or {}, true)
-	end,
-})
-
--- ---- Live FPS / memory readout ----
+-- ---- Live FPS / memory readout (window footer) ----
+-- The Obsidian window "Footer" is a plain string, so this drives the footer
+-- label directly: find it once by its branding text, then refresh every second.
+-- If the footer cannot be located the loop quietly does nothing.
 do
-	local label = TSG_NoLagBox:AddLabel("FPS: -- | Mem: -- MB")
+	local footerLabel = nil
 	local acc = 0
 	local frames = 0
+	local function findFooter()
+		local root = (gethui and gethui()) or game:GetService("CoreGui")
+		for _, d in ipairs(root:GetDescendants()) do
+			if (d:IsA("TextLabel") or d:IsA("TextButton"))
+				and typeof(d.Text) == "string" and d.Text:find("Powered by Shin", 1, true) then
+				return d
+			end
+		end
+		return nil
+	end
 	track("NL_Readout", RunService.Heartbeat:Connect(function(dt)
 		acc = acc + dt
 		frames = frames + 1
@@ -16052,9 +16097,15 @@ do
 			local fps = math.floor(frames / acc + 0.5)
 			acc = 0
 			frames = 0
-			pcall(function()
-				label:SetText(("FPS: %d | Mem: %d MB"):format(fps, math.floor(game:GetService("Stats"):GetTotalMemoryUsageMb())))
-			end)
+			if not footerLabel or not footerLabel.Parent then
+				footerLabel = nil
+				pcall(function() footerLabel = findFooter() end)
+			end
+			if footerLabel and footerLabel.Parent then
+				pcall(function()
+					footerLabel.Text = ("URIEL - Powered by Shin | FPS: %d | Mem: %d MB"):format(fps, math.floor(game:GetService("Stats"):GetTotalMemoryUsageMb()))
+				end)
+			end
 		end
 	end))
 end
@@ -18866,7 +18917,7 @@ Library:OnUnload(function()
 	if Options.NL_Profile and Options.NL_Profile.Value ~= "Off" then
 		Options.NL_Profile:SetValue("Off")
 	end
-	for _, _nlKey in ipairs({ "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
+	for _, _nlKey in ipairs({ "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
 		local _nlToggle = Toggles[_nlKey]
 		if _nlToggle and _nlToggle.Value then
 			_nlToggle:SetValue(false)
