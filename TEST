@@ -15561,17 +15561,6 @@ do
 	})
 end
 
-TSG_AntiLagGroup:AddCheckbox("KillHeavyPostEffects", {
-	Text = "Kill Heavy Post FX",
-	Default = false,
-	Callback = function(state)
-		-- Heavy post-effect state is reconciled by the lighting authority along
-		-- with Boost Performance and Disable Effects (see TSG_RefreshLighting).
-		TSG_RefreshLighting()
-		Library:Notify({ Title = "Kill Heavy Post FX", Description = state and "Enabled" or "Disabled", Time = 2 })
-	end,
-})
-
 -- Drop render quality to the lowest preset for a large GPU saving
 do
 	local qualityOriginal = nil
@@ -15807,16 +15796,6 @@ function TSG_NLSimple(id, matches, prop, value, text)
 	})
 end
 
--- ---- Rendering ----
--- Low/Disable Textures is the combined LowTextures toggle in FPS BOOSTER,
--- Disable Fire Effects now sits under Disable Render Fog, and Disable Lights was
--- removed.
-TSG_NLSimple("NL_Billboard", function(inst)
-	if not inst:IsA("BillboardGui") then return false end
-	local model = inst:FindFirstAncestorOfClass("Model")
-	return not (model and Players:GetPlayerFromCharacter(model))
-end, "Enabled", false, "Hide Billboard Clutter")
-
 -- ---- Audio ----
 -- Disable Sounds now lives in the Player SETTINGS tab as the "Sound Volume" slider.
 
@@ -15918,6 +15897,18 @@ do
 		end,
 	})
 end
+
+-- ---- Heavy post effects ----
+TSG_NoLagBox:AddCheckbox("KillHeavyPostEffects", {
+	Text = "Kill Heavy Post FX",
+	Default = false,
+	Callback = function(state)
+		-- Heavy post-effect state is reconciled by the lighting authority along
+		-- with Boost Performance and Disable Effects (see TSG_RefreshLighting).
+		TSG_RefreshLighting()
+		Library:Notify({ Title = "Kill Heavy Post FX", Description = state and "Enabled" or "Disabled", Time = 2 })
+	end,
+})
 
 -- ---- Live FPS / memory readout (window footer) ----
 -- The Obsidian window "Footer" is a plain string, so this drives the footer
@@ -18450,7 +18441,7 @@ Library:OnUnload(function()
 	if Options.NL_Sounds then
 		Options.NL_Sounds:SetValue(1)
 	end
-	for _, _nlKey in ipairs({ "NL_Billboard", "NL_Atmosphere", "NL_Throttle", "NL_GC", "NL_Streaming" }) do
+	for _, _nlKey in ipairs({ "NL_Atmosphere", "NL_Throttle", "NL_GC", "NL_Streaming" }) do
 		local _nlToggle = Toggles[_nlKey]
 		if _nlToggle and _nlToggle.Value then
 			_nlToggle:SetValue(false)
