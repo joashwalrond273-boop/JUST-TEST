@@ -1718,6 +1718,44 @@ local function disconnect(name)
 end
 
 -- ==========================================
+-- SHARED LOOP SCHEDULER
+-- ==========================================
+-- This script has around seventy per-feature update loops and each one used to
+-- open its own RunService.Heartbeat connection, so every feature the user
+-- switched on added another connection the engine had to dispatch every frame.
+-- They now share a single Heartbeat connection: a loop hands its function to
+-- TSG_LoopConnect and gets back an object with a Disconnect method, so the
+-- existing track(name, conn) / disconnect(name) teardown is untouched. The
+-- shared connection only exists while at least one loop is registered.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_LoopSubs = {}
+TSG_LoopConn = nil
+TSG_LoopId = 0
+
+function TSG_LoopConnect(fn)
+	TSG_LoopId = TSG_LoopId + 1
+	local id = TSG_LoopId
+	TSG_LoopSubs[id] = fn
+	if not TSG_LoopConn then
+		local heartbeat = RunService.Heartbeat
+		TSG_LoopConn = heartbeat:Connect(function(dt)
+			for _, sub in pairs(TSG_LoopSubs) do
+				if sub then sub(dt) end
+			end
+		end)
+	end
+	return {
+		Disconnect = function()
+			TSG_LoopSubs[id] = nil
+			if next(TSG_LoopSubs) == nil and TSG_LoopConn then
+				TSG_LoopConn:Disconnect()
+				TSG_LoopConn = nil
+			end
+		end,
+	}
+end
+
+-- ==========================================
 -- BATCHED INSTANCE WATCHER
 -- ==========================================
 -- Several performance toggles need to react to instances that appear later
@@ -2857,7 +2895,7 @@ Toggles.AtlanteanAutoSwap:OnChanged(function()
 				end)
 			end)
 		end
-		track("AtlanteanAutoSwap", RunService.Heartbeat:Connect(function(dt)
+		track("AtlanteanAutoSwap", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			local hum = getHumanoid()
 			local char = getCharacter()
@@ -2977,7 +3015,7 @@ do
 				end
 				track("AtlanteanSlotSystem_CharAdded", LocalPlayer.CharacterAdded:Connect(hookAtlanteanSlotChar))
 
-				track("AtlanteanSlotSystem_Poll", RunService.Heartbeat:Connect(function()
+				track("AtlanteanSlotSystem_Poll", TSG_LoopConnect(function()
 					updateAtlanteanSlotSystemState()
 				end))
 
@@ -3838,7 +3876,7 @@ do
 		-- Heartbeat, not RenderStepped: this only re-glues the cosmetic parts to the
 		-- head (and bails early when the head has not moved), so it has no reason to
 		-- run on - and delay - the render thread.
-		track("XenoCosmetic_Loop", RunService.Heartbeat:Connect(function()
+		track("XenoCosmetic_Loop", TSG_LoopConnect(function()
 			followHead()
 
 			local now = os.clock()
@@ -4332,7 +4370,7 @@ do
 
 			-- Keep the items attached and the native clothing removed (model wear only)
 			local lastCheck = 0
-			track(cfg.attribute .. "_Loop", RunService.Heartbeat:Connect(function()
+			track(cfg.attribute .. "_Loop", TSG_LoopConnect(function()
 				local now = os.clock()
 				if now - lastCheck < 1 then return end
 				lastCheck = now
@@ -5429,7 +5467,7 @@ do
 		refreshStatsLabel()
 		statsRunning = true
 
-		track("SessionStats_Loop", RunService.Heartbeat:Connect(function()
+		track("SessionStats_Loop", TSG_LoopConnect(function()
 			if not statsRunning or not statsLabel then return end
 
 			local now = tick()
@@ -5736,7 +5774,7 @@ do
 
 		spectateLastAlert = 0
 
-		track("AdminSpectateAlert_Loop", RunService.Heartbeat:Connect(function()
+		track("AdminSpectateAlert_Loop", TSG_LoopConnect(function()
 			if not spectateAlertActive then return end
 
 			local now = tick()
@@ -5928,7 +5966,7 @@ Toggles.InfiniteStamina:OnChanged(function()
 		-- re-creates the character folder on respawn and can flip the behavior
 		-- back on its own, which is what made stamina "stop" mid-game.
 		local lastApply = 0
-		track("InfiniteStaminaPoll", RunService.Heartbeat:Connect(function()
+		track("InfiniteStaminaPoll", TSG_LoopConnect(function()
 			local now = os.clock()
 			if now - lastApply < 0.25 then return end
 			lastApply = now
@@ -5966,7 +6004,7 @@ Toggles.AntiVoid:OnChanged(function()
 	-- on that remembered spot instead of letting them die in the void.
 	local lastSafe = nil
 	local lastRecover = 0
-	track("AntiVoid", RunService.Heartbeat:Connect(function()
+	track("AntiVoid", TSG_LoopConnect(function()
 		local char = getCharacter()
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 		local root = getRootPart()
@@ -6062,7 +6100,7 @@ Toggles.AutoAirBubbles:OnChanged(function()
 	disconnect("AutoAirBubbles")
 	if Toggles.AutoAirBubbles.Value then
 		local lastUpdate = 0
-		track("AutoAirBubbles", RunService.Heartbeat:Connect(function()
+		track("AutoAirBubbles", TSG_LoopConnect(function()
 			local now = os.clock()
 			if now - lastUpdate < (1 / 20) then return end
 			lastUpdate = now
@@ -6383,7 +6421,7 @@ Toggles.FastPickup:OnChanged(function()
 			Toggles.FastPickup:SetValue(false)
 			return
 		end
-		track("FastPickup", RunService.Heartbeat:Connect(tryAutoPickup))
+		track("FastPickup", TSG_LoopConnect(tryAutoPickup))
 		Library:Notify({ Title = "Auto Pickup", Description = "Enabled", Time = 2 })
 	else
 		Library:Notify({ Title = "Auto Pickup", Description = "Disabled", Time = 2 })
@@ -6471,7 +6509,7 @@ end
 Toggles.AutoEatCustom:OnChanged(function()
 	disconnect("AutoEatCustom")
 	if Toggles.AutoEatCustom.Value then
-		track("AutoEatCustom", RunService.Heartbeat:Connect(tryEatCustom))
+		track("AutoEatCustom", TSG_LoopConnect(tryEatCustom))
 		Library:Notify({ Title = "Auto Heal", Description = "Enabled", Time = 2 })
 	end
 end)
@@ -6536,7 +6574,7 @@ do
 		Toggles.AutoEatSlotSystem:OnChanged(function()
 			disconnect("AutoEatSlot_Poll")
 			if Toggles.AutoEatSlotSystem.Value then
-				track("AutoEatSlot_Poll", RunService.Heartbeat:Connect(updateAutoEatSlotState))
+				track("AutoEatSlot_Poll", TSG_LoopConnect(updateAutoEatSlotState))
 				updateAutoEatSlotState()
 				Library:Notify({ Title = "Auto Heal Slot System", Description = "Enabled", Time = 2 })
 			else
@@ -8079,7 +8117,7 @@ Toggles.ImmortalMode:OnChanged(function()
 	end
 	disconnect("ImmortalMode")
 	if Toggles.ImmortalMode.Value then
-		track("ImmortalMode", RunService.Heartbeat:Connect(updateImmortalMode))
+		track("ImmortalMode", TSG_LoopConnect(updateImmortalMode))
 	else
 		if isShielding then
 			isShielding = false
@@ -8241,7 +8279,7 @@ do
 		refreshShieldHud()
 		shieldHudRunning = true
 
-		track("ShieldHud_Loop", RunService.Heartbeat:Connect(function()
+		track("ShieldHud_Loop", TSG_LoopConnect(function()
 			if not shieldHudRunning or not shieldHudLabel then return end
 			refreshShieldHud()
 		end))
@@ -8263,7 +8301,7 @@ Toggles.ShieldNotifier:OnChanged(function()
 		return
 	end
 
-	track("ShieldNotifier", RunService.Heartbeat:Connect(function()
+	track("ShieldNotifier", TSG_LoopConnect(function()
 		local now = tick()
 		local broken = now < (ShieldParryBreakUntil or 0) or now < (ShieldAnimBreakUntil or 0)
 		if broken and not wasBroken then
@@ -8517,7 +8555,7 @@ do
 			parrySwingStart = 0
 			lastParryHealth = nil
 		end))
-		track("ShieldAutoParry_Loop", RunService.Heartbeat:Connect(updateAutoParry))
+		track("ShieldAutoParry_Loop", TSG_LoopConnect(updateAutoParry))
 	end)
 
 	if Toggles.ShieldOnDamage then
@@ -8577,7 +8615,7 @@ Toggles.Advance:OnChanged(function()
 		end
 		track("AdvanceSlot_CharAdded", LocalPlayer.CharacterAdded:Connect(hookAdvanceChar))
 
-		track("AdvanceSlotCheck", RunService.Heartbeat:Connect(function()
+		track("AdvanceSlotCheck", TSG_LoopConnect(function()
 			updateAdvanceState()
 		end))
 
@@ -8779,7 +8817,7 @@ Toggles.KillAura:OnChanged(function()
 			Toggles.KillAura:SetValue(false)
 			return
 		end
-		track("KillAura", RunService.Heartbeat:Connect(killAuraLoop))
+		track("KillAura", TSG_LoopConnect(killAuraLoop))
 		Library:Notify({ Title = "Kill Aura", Description = "Enabled", Time = 2 })
 	end
 end)
@@ -8823,7 +8861,7 @@ Toggles.AutoSwing:OnChanged(function()
 	end
 	if Toggles.AutoSwing.Value then
 		_G.T = true
-		track("AutoSwing", RunService.Heartbeat:Connect(function()
+		track("AutoSwing", TSG_LoopConnect(function()
 			local speedVal = Options.AutoSwingSpeed and Options.AutoSwingSpeed.Value or 10
 			local delay = 1 / math.max(0.1, speedVal)
 			-- While the shield is up, hold the swings so blocking is not broken.
@@ -8892,7 +8930,7 @@ Toggles.SmartSwing:OnChanged(function()
 		updateAutoSwingSliderVisibility()
 	end
 	if Toggles.SmartSwing.Value then
-		track("SmartSwing", RunService.Heartbeat:Connect(function()
+		track("SmartSwing", TSG_LoopConnect(function()
 			if not isAlive() then return end
 			local root = getRootPart()
 			if not root then return end
@@ -9695,7 +9733,7 @@ do
 			end
 			track("CamlockSlotSystem_CharAdded", LocalPlayer.CharacterAdded:Connect(hookCamlockSlotChar))
 
-			track("CamlockSlotSystem_Poll", RunService.Heartbeat:Connect(function()
+			track("CamlockSlotSystem_Poll", TSG_LoopConnect(function()
 				updateCamlockSlotSystemState()
 			end))
 
@@ -9856,7 +9894,7 @@ if Toggles.AutoJump then
 			local lastJumpTime = 0
 			local trackedPlayerJumps = {}
 
-			track("AutoJump", RunService.Heartbeat:Connect(function()
+			track("AutoJump", TSG_LoopConnect(function()
 				if not isAlive() then return end
 				local myRoot = getRootPart()
 				local myHum = getHumanoid()
@@ -10062,7 +10100,7 @@ Toggles.PhantomMode:OnChanged(function()
 				return CFrame.new(tRoot.Position + offset, tRoot.Position)
 			end, target.Name)
 		end
-		track("PhantomMode", RunService.Heartbeat:Connect(phantomModeLoop))
+		track("PhantomMode", TSG_LoopConnect(phantomModeLoop))
 		Library:Notify({ Title = "Orbital Rage", Description = "Enabled", Time = 2 })
 	else
 		-- Reset
@@ -11047,7 +11085,7 @@ function SilentAimHK.sync()
 		-- The ring easing runs at the top of the single heartbeat loop below (no
 		-- longer its own RenderStepped loop), so dragging the FOV Radius slider
 		-- still animates without an extra per-frame callback on the render thread.
-		track("SilentAimHKLoop", RunService.Heartbeat:Connect(function(dt)
+		track("SilentAimHKLoop", TSG_LoopConnect(function(dt)
 			SilentAimHK.stepRing(dt)
 			-- Refresh the WallBang water sample here, off the hook's stack, so the
 			-- intercept itself never triggers another engine call. Bullet Teleport
@@ -11339,7 +11377,7 @@ do
 			return
 		end
 
-		track("WalkOnWater", RunService.Heartbeat:Connect(function()
+		track("WalkOnWater", TSG_LoopConnect(function()
 			local character = getCharacter()
 			local hrp = character and character:FindFirstChild("HumanoidRootPart")
 			if not hrp or not waterPlatform then return end
@@ -11667,7 +11705,7 @@ Toggles.SpeedHack:OnChanged(function()
 	disconnect("SpeedHack")
 	if Toggles.SpeedHack.Value then
 		Library:Notify({ Title = "Speed", Description = "Enabled", Time = 2 })
-		track("SpeedHack", RunService.Heartbeat:Connect(function(dt)
+		track("SpeedHack", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			-- Freecam pins the body in place; translating it here would drag it along.
 			if FreecamState.active then return end
@@ -11751,7 +11789,7 @@ Toggles.MountSpeedBoost:OnChanged(function()
 	updateMountVisibility()
 	if Toggles.MountSpeedBoost.Value then
 		Library:Notify({ Title = "Mount Speed", Description = "Enabled", Time = 2 })
-		track("MountSpeedBoost", RunService.Heartbeat:Connect(function(dt)
+		track("MountSpeedBoost", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			local humanoid = getHumanoid()
 			local mountModel, seat = getCurrentMount()
@@ -11825,7 +11863,7 @@ Toggles.PlusSpeedBoost:OnChanged(function()
 	end
 	if Toggles.PlusSpeedBoost.Value then
 		Library:Notify({ Title = "Slot Boost", Description = "Enabled", Time = 2 })
-		track("PlusSpeedBoost", RunService.Heartbeat:Connect(function(dt)
+		track("PlusSpeedBoost", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			if Toggles.SpeedHack and Toggles.SpeedHack.Value then return end
 			-- Freecam pins the body in place; translating it here would drag it along.
@@ -11856,7 +11894,7 @@ Toggles.SwimBoost:OnChanged(function()
 	end
 	if Toggles.SwimBoost.Value then
 		Library:Notify({ Title = "Swim Boost", Description = "Enabled", Time = 2 })
-		track("SwimBoost", RunService.Heartbeat:Connect(function(dt)
+		track("SwimBoost", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			local humanoid = getHumanoid()
 			local root = getRootPart()
@@ -11881,7 +11919,7 @@ Toggles.SwimSlotBoost:OnChanged(function()
 	end
 	if Toggles.SwimSlotBoost.Value then
 		Library:Notify({ Title = "Swim Slot Boost", Description = "Enabled", Time = 2 })
-		track("SwimSlotBoost", RunService.Heartbeat:Connect(function(dt)
+		track("SwimSlotBoost", TSG_LoopConnect(function(dt)
 			if not isAlive() then return end
 			if Toggles.SwimBoost and Toggles.SwimBoost.Value then return end
 			local humanoid = getHumanoid()
@@ -11923,7 +11961,7 @@ Options.FastPVPDirection:OnChanged(function()
 	local sinkStart = nil
 	local riseStart = nil
 
-	track("FastPVP", RunService.Heartbeat:Connect(function()
+	track("FastPVP", TSG_LoopConnect(function()
 		local character = getCharacter()
 		-- Reuse the cached root/humanoid instead of two engine lookups per frame.
 		local root = getRootPart()
@@ -11999,7 +12037,7 @@ Toggles.MountFly:OnChanged(function()
 	updateMountVisibility()
 	if Toggles.MountFly.Value then
 		Library:Notify({ Title = "Mount Fly", Description = "Enabled", Time = 2 })
-		track("MountFly", RunService.Heartbeat:Connect(function()
+		track("MountFly", TSG_LoopConnect(function()
 			if not isAlive() then return end
 			local humanoid = getHumanoid()
 			local mountModel, seat = getCurrentMount()
@@ -12595,7 +12633,7 @@ Toggles.Harvest:OnChanged(function()
 		end)
 	end
 
-	track("Harvest", RunService.Heartbeat:Connect(function()
+	track("Harvest", TSG_LoopConnect(function()
 		if not Toggles.Harvest.Value or not isAlive() then return end
 
 		-- Same pace as Auto Chop, driven by its Speed slider.
@@ -12719,7 +12757,7 @@ Toggles.Farmland:OnChanged(function()
 		end
 	end
 
-	track("Farmland", RunService.Heartbeat:Connect(function()
+	track("Farmland", TSG_LoopConnect(function()
 		if not Toggles.Farmland.Value or not isAlive() then return end
 		if FarmlandBusy then return end
 
@@ -12841,7 +12879,7 @@ Toggles.Plant:OnChanged(function()
 		end)
 	end
 
-	track("Plant", RunService.Heartbeat:Connect(function()
+	track("Plant", TSG_LoopConnect(function()
 		if not Toggles.Plant.Value or not isAlive() then return end
 
 		local root = getRootPart()
@@ -13460,7 +13498,7 @@ Toggles.AutoMine:OnChanged(function()
 			return
 		end
 		isAutoMineRunning = true
-		track("AutoMine", RunService.Heartbeat:Connect(function()
+		track("AutoMine", TSG_LoopConnect(function()
 			if not isAlive() or not isAutoMineRunning then return end
 			autoMine()
 		end))
@@ -13536,7 +13574,7 @@ Toggles.AutoChop:OnChanged(function()
 			return
 		end
 		isAutoChopRunning = true
-		track("AutoChop", RunService.Heartbeat:Connect(function()
+		track("AutoChop", TSG_LoopConnect(function()
 			if not isAlive() or not isAutoChopRunning then return end
 			autoChop()
 		end))
@@ -13609,7 +13647,7 @@ do
 				end
 				track("AutoMineSlotSystem_CharAdded", LocalPlayer.CharacterAdded:Connect(hookMineSlotChar))
 
-				track("AutoMineSlotSystem_Poll", RunService.Heartbeat:Connect(function()
+				track("AutoMineSlotSystem_Poll", TSG_LoopConnect(function()
 					updateMineSlotSystemState()
 				end))
 
@@ -13701,7 +13739,7 @@ do
 				end
 				track("AutoChopSlotSystem_CharAdded", LocalPlayer.CharacterAdded:Connect(hookChopSlotChar))
 
-				track("AutoChopSlotSystem_Poll", RunService.Heartbeat:Connect(function()
+				track("AutoChopSlotSystem_Poll", TSG_LoopConnect(function()
 					updateChopSlotSystemState()
 				end))
 
@@ -13793,7 +13831,7 @@ Toggles.AiAura:OnChanged(function()
 		end
 		isAiAuraRunning = true
 		refreshAiAuraNameList()
-		track("AiAura", RunService.Heartbeat:Connect(function()
+		track("AiAura", TSG_LoopConnect(function()
 			if not isAlive() or not isAiAuraRunning then return end
 			aiAuraLoop()
 		end))
@@ -13868,7 +13906,7 @@ do
 				end
 				track("AiAuraSlotSystem_CharAdded", LocalPlayer.CharacterAdded:Connect(hookAiAuraSlotChar))
 
-				track("AiAuraSlotSystem_Poll", RunService.Heartbeat:Connect(function()
+				track("AiAuraSlotSystem_Poll", TSG_LoopConnect(function()
 					updateAiAuraSlotSystemState()
 				end))
 
@@ -13996,7 +14034,7 @@ do
 		bossNotifyRunning = true
 		refreshBossHooks()
 
-		track("BossNotify_Poll", RunService.Heartbeat:Connect(function()
+		track("BossNotify_Poll", TSG_LoopConnect(function()
 			local now = tick()
 			if now - bossNotifyLastRefresh < 1 then return end
 			bossNotifyLastRefresh = now
@@ -14300,7 +14338,7 @@ Toggles.OreESPToggle:OnChanged(function()
 		end))
 	end
 
-	track("OreESP", RunService.Heartbeat:Connect(function()
+	track("OreESP", TSG_LoopConnect(function()
 		if not isAlive() or not Toggles.OreESPToggle.Value then return end
 		oreESPLoop()
 	end))
@@ -14970,12 +15008,109 @@ do
 	})
 end
 
+-- ==========================================
+-- LIGHTING AUTHORITY (post FX + world shadows)
+-- ==========================================
+-- Several toggles want to switch off the Lighting post-process passes (bloom,
+-- blur, depth of field, sun rays, colour grading) and/or the world's sun
+-- shadows: Boost Performance, Disable Effects, Kill Heavy Post FX, Disable All
+-- Shadows, Disable Render Fog and Full Bright. Writing those properties from
+-- each toggle independently meant switching one back off could stomp a value
+-- another toggle still needed. Turning Full Bright off, for example, used to
+-- switch the sun shadows back on while Boost was still holding them off, and
+-- Disable Effects used to force *every* post effect back on when switched off -
+-- including ones the game itself wanted off. They all call this instead. The
+-- game's original values are captured once and only changed while at least one
+-- toggle still wants them changed, then restored exactly.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_LightOrig = nil
+TSG_PostOrig = setmetatable({}, { __mode = "k" })
+TSG_PostGuards = setmetatable({}, { __mode = "k" })
+TSG_RefreshingLighting = false
+
+-- Classes Kill Heavy Post FX targets.
+TSG_HEAVY_POST = {
+	DepthOfFieldEffect = true,
+	SunRaysEffect = true,
+	BloomEffect = true,
+	ColorCorrectionEffect = true,
+	MotionBlurEffect = true,
+}
+
+function TSG_RefreshLighting()
+	if TSG_RefreshingLighting then return end
+	TSG_RefreshingLighting = true
+
+	local lighting = game:GetService("Lighting")
+	if not TSG_LightOrig then
+		TSG_LightOrig = {
+			GlobalShadows = lighting.GlobalShadows,
+			EnvironmentDiffuseScale = lighting.EnvironmentDiffuseScale,
+			EnvironmentSpecularScale = lighting.EnvironmentSpecularScale,
+		}
+	end
+
+	local boost = (TSG_LowGraphics and TSG_LowGraphics()) == true
+	local killAll = (Toggles and Toggles.DisableEffects and Toggles.DisableEffects.Value) == true
+	local killHeavy = (Toggles and Toggles.KillHeavyPostEffects and Toggles.KillHeavyPostEffects.Value) == true
+
+	for _, v in ipairs(lighting:GetChildren()) do
+		if v:IsA("PostEffect") then
+			local wantOff = boost or killAll or (killHeavy and TSG_HEAVY_POST[v.ClassName] == true)
+			if wantOff then
+				if TSG_PostOrig[v] == nil then
+					TSG_PostOrig[v] = v.Enabled
+				end
+				if v.Enabled then
+					pcall(function() v.Enabled = false end)
+				end
+				-- If the game flips a killed effect back on, put it straight back.
+				if not TSG_PostGuards[v] then
+					TSG_PostGuards[v] = v:GetPropertyChangedSignal("Enabled"):Connect(function()
+						if v.Enabled then TSG_RefreshLighting() end
+					end)
+				end
+			else
+				local original = TSG_PostOrig[v]
+				if original ~= nil then
+					TSG_PostOrig[v] = nil
+					pcall(function() v.Enabled = original end)
+				end
+				local guard = TSG_PostGuards[v]
+				if guard then
+					guard:Disconnect()
+					TSG_PostGuards[v] = nil
+				end
+			end
+		end
+	end
+
+	-- World shadows: any owner wanting them off wins; otherwise restore.
+	local noShadows = (Toggles and Toggles.DisableShadows and Toggles.DisableShadows.Value) == true
+	local noFog = (Toggles and Toggles.DisableRenderFog and Toggles.DisableRenderFog.Value) == true
+	local fullbright = (Toggles and Toggles.FullBright and Toggles.FullBright.Value) == true
+	lighting.GlobalShadows = (not (boost or noShadows or noFog or fullbright)) and TSG_LightOrig.GlobalShadows or false
+
+	-- Ambient / specular environment lighting: only Boost touches these.
+	lighting.EnvironmentDiffuseScale = boost and 0 or TSG_LightOrig.EnvironmentDiffuseScale
+	lighting.EnvironmentSpecularScale = boost and 0 or TSG_LightOrig.EnvironmentSpecularScale
+
+	TSG_RefreshingLighting = false
+end
+
+-- Effects streamed in while a kill toggle is on still need handling.
+track("TSG_LightingAuthority_Added", game:GetService("Lighting").ChildAdded:Connect(function(v)
+	if v:IsA("PostEffect") then
+		TSG_RefreshLighting()
+	end
+end))
+
 VisualFPS:AddCheckbox("DisableRenderFog", {
 	Text = "Disable Render Fog",
 	Default = false,
 	Callback = function(state)
 		local lighting = game:GetService("Lighting")
-		lighting.GlobalShadows = not state
+		TSG_RefreshLighting()
 
 		pcall(function()
 			if state then
@@ -15258,11 +15393,9 @@ TSG_AntiLagGroup:AddCheckbox("DisableEffects", {
 	Text = "Disable Effects",
 	Default = false,
 	Callback = function(state)
-		for _, v in ipairs(game:GetService("Lighting"):GetChildren()) do
-			if v:IsA("PostEffect") then
-				v.Enabled = not state
-			end
-		end
+		-- Post-effect state is shared with Boost Performance and Kill Heavy Post
+		-- FX; the authority decides which effects end up off and restores them.
+		TSG_RefreshLighting()
 	end,
 })
 
@@ -15283,14 +15416,9 @@ TSG_AntiLagGroup:AddCheckbox("DisableShadows", {
 		TSG_ShadowApplied = state
 		TSG_InstUnregister("DisableShadows")
 
-		local lighting = game:GetService("Lighting")
-		-- Don't switch the sun shadows back on if another performance toggle
-		-- already wants them off.
-		local otherHolds = (Toggles.DisableRenderFog and Toggles.DisableRenderFog.Value)
-			or (Toggles.LowGraphics and Toggles.LowGraphics.Value)
-		pcall(function()
-			lighting.GlobalShadows = not state and not otherHolds
-		end)
+		-- The sun shadows are shared with Full Bright, Disable Render Fog and
+		-- Boost; the authority decides their final state.
+		TSG_RefreshLighting()
 
 		local function killShadow(v)
 			if v:IsA("BasePart") then
@@ -15433,85 +15561,16 @@ do
 	})
 end
 
-do
-	local HEAVY_POST_CLASSES = {
-		DepthOfFieldEffect = true,
-		SunRaysEffect = true,
-		BloomEffect = true,
-		ColorCorrectionEffect = true,
-		MotionBlurEffect = true,
-	}
-	local originalPostEnabled = setmetatable({}, { __mode = "k" })
-	local postPropConnections = {}
-
-	local function isHeavyPost(v)
-		return v and HEAVY_POST_CLASSES[v.ClassName]
-	end
-
-	local function disablePost(v)
-		if not isHeavyPost(v) then return end
-		if originalPostEnabled[v] == nil then
-			originalPostEnabled[v] = v.Enabled
-		end
-		pcall(function() v.Enabled = false end)
-		local conn = v:GetPropertyChangedSignal("Enabled"):Connect(function()
-			if Toggles.KillHeavyPostEffects and Toggles.KillHeavyPostEffects.Value and v.Enabled then
-				pcall(function() v.Enabled = false end)
-			end
-		end)
-		table.insert(postPropConnections, conn)
-	end
-
-	local function restorePost(v)
-		if not isHeavyPost(v) then return end
-		local original = originalPostEnabled[v]
-		if original ~= nil then
-			pcall(function() v.Enabled = original end)
-		end
-	end
-
-	TSG_AntiLagGroup:AddCheckbox("KillHeavyPostEffects", {
-		Text = "Kill Heavy Post FX",
-		Default = false,
-		Callback = function(state)
-			disconnect("KillHeavyPostEffects_ChildAdded")
-			for _, conn in ipairs(postPropConnections) do
-				pcall(function() conn:Disconnect() end)
-			end
-			table.clear(postPropConnections)
-
-			local Lighting = game:GetService("Lighting")
-
-			if state then
-				local children = nil
-				pcall(function() children = Lighting:GetChildren() end)
-				if children then
-					for _, v in ipairs(children) do
-						disablePost(v)
-					end
-				end
-
-				track("KillHeavyPostEffects_ChildAdded", Lighting.ChildAdded:Connect(function(child)
-					if Toggles.KillHeavyPostEffects and Toggles.KillHeavyPostEffects.Value then
-						task.defer(function() disablePost(child) end)
-					end
-				end))
-
-				Library:Notify({ Title = "Kill Heavy Post FX", Description = "Enabled", Time = 2 })
-			else
-				local children = nil
-				pcall(function() children = Lighting:GetChildren() end)
-				if children then
-					for _, v in ipairs(children) do
-						restorePost(v)
-					end
-				end
-				table.clear(originalPostEnabled)
-				Library:Notify({ Title = "Kill Heavy Post FX", Description = "Disabled", Time = 2 })
-			end
-		end,
-	})
-end
+TSG_AntiLagGroup:AddCheckbox("KillHeavyPostEffects", {
+	Text = "Kill Heavy Post FX",
+	Default = false,
+	Callback = function(state)
+		-- Heavy post-effect state is reconciled by the lighting authority along
+		-- with Boost Performance and Disable Effects (see TSG_RefreshLighting).
+		TSG_RefreshLighting()
+		Library:Notify({ Title = "Kill Heavy Post FX", Description = state and "Enabled" or "Disabled", Time = 2 })
+	end,
+})
 
 -- Drop render quality to the lowest preset for a large GPU saving
 do
@@ -15943,6 +16002,9 @@ TSG_NoLagBox:AddCheckbox("NL_Throttle", {
 	Default = false,
 	Callback = function(state)
 		TSG_NLThrottle = state == true
+		-- Throttle Updates also raises TSG_LowGraphics() (see TSG_LowGraphics),
+		-- so it counts as a Boost owner for the post FX / world shadows.
+		if TSG_RefreshLighting then TSG_RefreshLighting() end
 	end,
 })
 
@@ -15955,7 +16017,7 @@ do
 		Default = false,
 		Callback = function(state)
 			if state then
-				conn = RunService.Heartbeat:Connect(function(dt)
+				conn = TSG_LoopConnect(function(dt)
 					acc = acc + dt
 					if acc >= 1 then
 						acc = 0
@@ -15990,7 +16052,7 @@ do
 		end
 		return nil
 	end
-	track("NL_Readout", RunService.Heartbeat:Connect(function(dt)
+	track("NL_Readout", TSG_LoopConnect(function(dt)
 		acc = acc + dt
 		frames = frames + 1
 		if acc >= 1 then
@@ -16093,16 +16155,17 @@ VisualEnv:AddCheckbox("FullBright", {
 			local lighting = game:GetService("Lighting")
 			if state then
 				lighting.Brightness = 1.5
-				lighting.GlobalShadows = false
 				lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
 				lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
 			else
 				lighting.Brightness = 1
-				lighting.GlobalShadows = true
 				lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
 				lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
 			end
 		end)
+		-- Sun shadows are shared with the other shadow toggles; the authority
+		-- decides whether Full Bright actually switches them off.
+		TSG_RefreshLighting()
 	end,
 })
 
@@ -16127,61 +16190,13 @@ function TSG_LowGraphics()
 	return (Toggles and Toggles.LowGraphics and Toggles.LowGraphics.Value) == true
 end
 
--- Extra savings on top of the per-loop throttling: switch off the Lighting
--- post-process passes (bloom, blur, depth of field, sun rays, colour grading)
--- and hide the world's shadows, which is where most of a mobile GPU's frame
--- budget goes. Their previous states are remembered so flipping Boost
--- Performance back off restores the scene exactly.
-do
-	local lowGraphicsEffects = setmetatable({}, { __mode = "k" })
-	local savedRender = nil
-
-	local function applyLowGraphicsSettings()
-		local lighting = game:GetService("Lighting")
-		if TSG_LowGraphics() then
-			if not savedRender then
-				savedRender = {
-					GlobalShadows = lighting.GlobalShadows,
-					EnvironmentDiffuseScale = lighting.EnvironmentDiffuseScale,
-					EnvironmentSpecularScale = lighting.EnvironmentSpecularScale,
-				}
-			end
-			for _, v in ipairs(lighting:GetChildren()) do
-				if v:IsA("PostEffect") and lowGraphicsEffects[v] == nil then
-					lowGraphicsEffects[v] = v.Enabled
-					v.Enabled = false
-				end
-			end
-			lighting.GlobalShadows = false
-			lighting.EnvironmentDiffuseScale = 0
-			lighting.EnvironmentSpecularScale = 0
-		else
-			for effect, wasEnabled in pairs(lowGraphicsEffects) do
-				if effect and effect.Parent then
-					effect.Enabled = wasEnabled
-				end
-			end
-			lowGraphicsEffects = setmetatable({}, { __mode = "k" })
-			if savedRender then
-				lighting.GlobalShadows = savedRender.GlobalShadows
-				lighting.EnvironmentDiffuseScale = savedRender.EnvironmentDiffuseScale
-				lighting.EnvironmentSpecularScale = savedRender.EnvironmentSpecularScale
-				savedRender = nil
-			end
-		end
-	end
-
-	-- Keep working if a post effect is added while Boost is on.
-	track("LowGraphics_LightingAdded", game:GetService("Lighting").ChildAdded:Connect(function(v)
-		if TSG_LowGraphics() and v:IsA("PostEffect") and lowGraphicsEffects[v] == nil then
-			lowGraphicsEffects[v] = v.Enabled
-			v.Enabled = false
-		end
-	end))
-
-	if Toggles.LowGraphics then
-		Toggles.LowGraphics:OnChanged(applyLowGraphicsSettings)
-	end
+-- Boost Performance adds a few more savings on top of the per-loop throttling:
+-- it switches off the Lighting post-process passes and hides the world's
+-- shadows and environment lighting. Those properties are shared with the other
+-- lighting toggles, so Boost registers with the lighting authority above
+-- (TSG_RefreshLighting) instead of writing them itself.
+if Toggles.LowGraphics then
+	Toggles.LowGraphics:OnChanged(TSG_RefreshLighting)
 end
 
 local espObjects = {}
@@ -16489,7 +16504,7 @@ Toggles.PlayerESP:OnChanged(function()
 	-- the engine, so the Lua side only sets properties. Doing that on the render
 	-- thread (RenderStepped) delays every frame and is a big part of what heats a
 	-- phone up; Heartbeat runs after physics and costs the render thread nothing.
-	track("ESP_Loop", RunService.Heartbeat:Connect(updateAllESP))
+	track("ESP_Loop", TSG_LoopConnect(updateAllESP))
 
 	for _, player in ipairs(espPlayerList) do
 		if player ~= LocalPlayer then
@@ -16685,7 +16700,7 @@ do
 
 		-- Heartbeat, not RenderStepped: this only writes label text, so it has no
 		-- reason to run on (and delay) the render thread.
-		track("SpeedESP_Loop", RunService.Heartbeat:Connect(updateSpeedESP))
+		track("SpeedESP_Loop", TSG_LoopConnect(updateSpeedESP))
 		track("SpeedESP_Removing", Players.PlayerRemoving:Connect(function(player)
 			destroySpeedEntry(player)
 		end))
@@ -16863,7 +16878,7 @@ do
 		end
 
 		refreshBossHooks()
-		track("BossESP_Loop", RunService.Heartbeat:Connect(updateBossTags))
+		track("BossESP_Loop", TSG_LoopConnect(updateBossTags))
 	end)
 end
 
@@ -17094,7 +17109,7 @@ function TSG_BuildWeatherGrid(config)
 	local lastCellPos = nil
 	-- Heartbeat, not RenderStepped: rewriting the weather cells has nothing to do
 	-- with the current frame, so it should not run on - and delay - the render thread.
-	WeatherOverrideConnection = RunService.Heartbeat:Connect(function()
+	WeatherOverrideConnection = TSG_LoopConnect(function()
 		local camera = workspace.CurrentCamera
 		if not camera then return end
 		local base = camera.CFrame.Position
@@ -17283,7 +17298,7 @@ end)
 Toggles.AntiFling:OnChanged(function()
 	disconnect("AntiFling")
 	if Toggles.AntiFling.Value then
-		track("AntiFling", RunService.Heartbeat:Connect(function()
+		track("AntiFling", TSG_LoopConnect(function()
 			if not Toggles.AntiFling.Value then return end
 			local char = getCharacter()
 			if not char then return end
@@ -17675,7 +17690,7 @@ task.spawn(updateCamlockPlayerList)
 local function startAttach()
 	disconnect("AttachLoop")
 	if Toggles.AttachToggle.Value then
-		track("AttachLoop", RunService.Heartbeat:Connect(function()
+		track("AttachLoop", TSG_LoopConnect(function()
 			if not Toggles.AttachToggle.Value then return end
 			local targetName = Options.AttachPlayerList.Value
 			if not targetName or targetName == "" then return end
@@ -17788,7 +17803,7 @@ task.spawn(updateSpectatePlayerList)
 local function startSpectate()
 	disconnect("SpectateLoop")
 	if Toggles.SpectateToggle.Value then
-		track("SpectateLoop", RunService.Heartbeat:Connect(function()
+		track("SpectateLoop", TSG_LoopConnect(function()
 			if not Toggles.SpectateToggle.Value then return end
 
 			local targetName = Options.SpectatePlayerList.Value
@@ -18256,7 +18271,7 @@ Toggles.QuickVanish:OnChanged(function()
 		pcall(function() PlayerTabBox:Resize() end)
 	end
 	if Toggles.QuickVanish.Value then
-		track("QuickVanish", RunService.Heartbeat:Connect(checkQuickVanish))
+		track("QuickVanish", TSG_LoopConnect(checkQuickVanish))
 		Library:Notify({ Title = "Quick Vanish", Description = "Enabled", Time = 2 })
 	else
 		Library:Notify({ Title = "Quick Vanish", Description = "Disabled", Time = 2 })
@@ -18523,6 +18538,20 @@ Library:OnUnload(function()
 	end
 	if Toggles.DisableRenderFog and Toggles.DisableRenderFog.Value then
 		Toggles.DisableRenderFog:SetValue(false)
+	end
+	-- Lighting toggles that share post FX / world shadows: switching each one
+	-- back off lets the authority restore the game's original values.
+	if Toggles.DisableShadows and Toggles.DisableShadows.Value then
+		Toggles.DisableShadows:SetValue(false)
+	end
+	if Toggles.DisableEffects and Toggles.DisableEffects.Value then
+		Toggles.DisableEffects:SetValue(false)
+	end
+	if Toggles.FullBright and Toggles.FullBright.Value then
+		Toggles.FullBright:SetValue(false)
+	end
+	if Toggles.LowGraphics and Toggles.LowGraphics.Value then
+		Toggles.LowGraphics:SetValue(false)
 	end
 	if Toggles.NoGrass and Toggles.NoGrass.Value then
 		Toggles.NoGrass:SetValue(false)
