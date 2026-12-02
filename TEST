@@ -14854,25 +14854,6 @@ local function setPlayerShadows(castShadow)
 	end
 end
 
--- Master-switch helpers. Declared up here because the Performance Profile control
--- lives in the CULLING box, which is built earlier than this helper's original
--- location. Globals on purpose: the main chunk is at Luau's 200-local register
--- limit.
-TSG_NL_KEYS = {
-	"NL_Materials", "NL_Billboard",
-	"NL_Atmosphere", "NL_Animations",
-	"NL_Throttle", "NL_GC", "NL_Streaming",
-}
-
-function TSG_NLSetMany(list, state)
-	for _, key in ipairs(list) do
-		local toggle = Toggles[key]
-		if toggle then
-			toggle:SetValue(state)
-		end
-	end
-end
-
 do
 	local PBR_TYPES = { SurfaceAppearance = true, Texture = true, Decal = true }
 
@@ -15232,23 +15213,6 @@ pcall(function()
 	local oldCC = lighting:FindFirstChild("TSG_Smoothness_Color")
 	if oldCC then oldCC:Destroy() end
 end)
-
-TSG_AntiLagGroup:AddDropdown("NL_Profile", {
-	Text = "Performance Profile",
-	Values = { "Off", "Balanced", "FPS", "Max" },
-	Default = "Off",
-	Callback = function(value)
-		if not TSG_NLSetMany then return end
-		local profiles = {
-			Off = {},
-			Balanced = { "NL_Materials", "NL_Billboard" },
-			FPS = { "NL_Materials", "NL_Billboard", "NL_Atmosphere" },
-			Max = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
-		}
-		TSG_NLSetMany(TSG_NL_KEYS, false)
-		TSG_NLSetMany(profiles[value] or {}, true)
-	end,
-})
 
 TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 	Text = "Uncap FPS",
@@ -15884,10 +15848,6 @@ end
 -- Low/Disable Textures is the combined LowTextures toggle in FPS BOOSTER,
 -- Disable Fire Effects now sits under Disable Render Fog, and Disable Lights was
 -- removed.
-TSG_NLSimple("NL_Materials", function(inst)
-	return inst:IsA("BasePart")
-end, "Material", Enum.Material.Plastic, "Disable Materials")
-
 TSG_NLSimple("NL_Billboard", function(inst)
 	if not inst:IsA("BillboardGui") then return false end
 	local model = inst:FindFirstAncestorOfClass("Model")
@@ -15958,44 +15918,6 @@ do
 	})
 end
 
--- ---- Animations ----
-do
-	local conn = nil
-	local lastRun = 0
-	TSG_NoLagBox:AddCheckbox("NL_Animations", {
-		Text = "Disable Animations",
-		Default = false,
-		Callback = function(state)
-			if state then
-				local function stopAll()
-					for _, player in ipairs(Players:GetPlayers()) do
-						local char = player.Character
-						local hum = char and char:FindFirstChildOfClass("Humanoid")
-						local animator = hum and hum:FindFirstChildOfClass("Animator")
-						if animator then
-							for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-								pcall(function() track:Stop(0) end)
-							end
-						end
-					end
-				end
-				stopAll()
-				conn = RunService.Heartbeat:Connect(function()
-					if os.clock() - lastRun >= 0.25 then
-						lastRun = os.clock()
-						stopAll()
-					end
-				end)
-			else
-				if conn then
-					conn:Disconnect()
-					conn = nil
-				end
-			end
-		end,
-	})
-end
-
 -- ---- Throttle (restored to its original spot in NO LAG CONFIG) ----
 TSG_NoLagBox:AddCheckbox("NL_Throttle", {
 	Text = "Throttle Updates",
@@ -16030,16 +15952,6 @@ do
 		end,
 	})
 end
-
-TSG_NoLagBox:AddCheckbox("NL_Aggressive", {
-	Text = "Aggressive Mode",
-	Default = false,
-	Callback = function(state)
-		if state and TSG_NLSetMany then
-			TSG_NLSetMany({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_GC" }, true)
-		end
-	end,
-})
 
 -- ---- Live FPS / memory readout (window footer) ----
 -- The Obsidian window "Footer" is a plain string, so this drives the footer
@@ -18904,13 +18816,10 @@ Library:OnUnload(function()
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
 	end
-	if Options.NL_Profile and Options.NL_Profile.Value ~= "Off" then
-		Options.NL_Profile:SetValue("Off")
-	end
 	if Options.NL_Sounds then
 		Options.NL_Sounds:SetValue(1)
 	end
-	for _, _nlKey in ipairs({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
+	for _, _nlKey in ipairs({ "NL_Billboard", "NL_Atmosphere", "NL_Throttle", "NL_GC", "NL_Streaming" }) do
 		local _nlToggle = Toggles[_nlKey]
 		if _nlToggle and _nlToggle.Value then
 			_nlToggle:SetValue(false)
