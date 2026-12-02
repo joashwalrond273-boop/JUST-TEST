@@ -15775,6 +15775,9 @@ local espObjects = {}
 -- Refreshed only when someone joins or leaves.
 -- Kept global on purpose: the main chunk is at Luau's 200-local register limit.
 espPlayerList = {}
+-- Reused scratch list of the players whose outline should be live this tick,
+-- sorted nearest-first. One shared table so the ESP loop allocates nothing.
+espHLCandidates = {}
 function refreshESPPlayerList()
 	local list = {}
 	for _, p in ipairs(TSG_PlayerList) do
@@ -16051,29 +16054,17 @@ local function updateAllESP()
 					entry.billboard.Enabled = true
 				end
 
-				-- Outline ESP
-				-- Boost Performance tightens that range so fewer Highlights are live.
-				local shouldHl = outlineEnabled and inRange and (dist <= (TSG_LowGraphics() and 120 or 250))
-				if shouldHl then
-					if not entry.highlight then
-						local hl = Instance.new("Highlight")
-						hl.FillTransparency = 1
-						hl.OutlineTransparency = 0
-						-- Boost Performance makes the outline depth-respecting so the
-						-- engine can occlusion-cull it. Always-on-top outlines are one
-						-- of the most expensive things to draw on a phone GPU.
-						hl.DepthMode = TSG_LowGraphics() and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
-						hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
-						hl.Adornee = entry.character
-						hl.Parent = entry.character
-						entry.highlight = hl
-					else
-						entry.highlight.Enabled = true
-					end
-				else
-					if entry.highlight then
-						entry.highlight.Enabled = false
-					end
+				-- Outline ESP. Highlights are the single most expensive part of player
+				-- ESP: each one forces an extra full-model draw pass, and an AlwaysOnTop
+				-- one cannot be occluded, so the cost stacks straight up with the number
+				-- of players on screen. Queue the in-range players here and only keep
+				-- the nearest few live (applied after the loop).
+				local hlRange = TSG_LowGraphics() and 120 or 250
+				if outlineEnabled and inRange and (dist <= hlRange) then
+					entry._espDist = dist
+					espHLCandidates[#espHLCandidates + 1] = entry
+				elseif entry.highlight and entry.highlight.Enabled then
+					entry.highlight.Enabled = false
 				end
 
 				-- Box ESP
@@ -16202,6 +16193,43 @@ local function updateAllESP()
 			end
 		end
 	end
+
+	-- Keep only the nearest few outlines live. This is the fix for lag when a crowd
+	-- is on screen: instead of one Highlight per player in range (each an extra
+	-- whole-model draw pass), the closest N keep theirs and the rest are switched
+	-- off. Nearest-first, so whoever is most relevant to you keeps the outline.
+	local cap = TSG_LowGraphics() and 4 or 8
+	if #espHLCandidates > 1 then
+		table.sort(espHLCandidates, function(a, b)
+			return a._espDist < b._espDist
+		end)
+	end
+	for i, entry in ipairs(espHLCandidates) do
+		if i <= cap then
+			if not entry.highlight then
+				local hl = Instance.new("Highlight")
+				hl.FillTransparency = 1
+				hl.OutlineTransparency = 0
+				-- Boost Performance makes the outline depth-respecting so the engine
+				-- can occlusion-cull it. Always-on-top outlines are one of the most
+				-- expensive things to draw, especially on a phone GPU.
+				hl.DepthMode = TSG_LowGraphics() and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+				hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
+				hl.Adornee = entry.character
+				hl.Parent = entry.character
+				entry.highlight = hl
+			else
+				local wantColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
+				if entry.highlight.OutlineColor ~= wantColor then
+					entry.highlight.OutlineColor = wantColor
+				end
+				entry.highlight.Enabled = true
+			end
+		elseif entry.highlight and entry.highlight.Enabled then
+			entry.highlight.Enabled = false
+		end
+	end
+	table.clear(espHLCandidates)
 end
 
 Toggles.PlayerESP:OnChanged(function()
