@@ -1718,6 +1718,63 @@ local function disconnect(name)
 end
 
 -- ==========================================
+-- BATCHED INSTANCE WATCHER
+-- ==========================================
+-- Several performance toggles need to react to instances that appear later
+-- (streamed parts, props, particles...). Giving each its own
+-- workspace.DescendantAdded connection meant every instance that appeared -
+-- including build previews - fired all of their callbacks at once, which
+-- hitched the client while building. They register a handler here instead: one
+-- connection queues new instances and a single deferred flush runs every
+-- registered handler once per frame, off the game's placement path.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_InstHandlers = {}
+TSG_InstQueue = {}
+TSG_InstScheduled = false
+TSG_InstConn = nil
+
+function TSG_InstFlush()
+	TSG_InstScheduled = false
+	if #TSG_InstQueue == 0 then return end
+	local batch = TSG_InstQueue
+	TSG_InstQueue = {}
+	local handlers = {}
+	for _, h in pairs(TSG_InstHandlers) do
+		handlers[#handlers + 1] = h
+	end
+	for i = 1, #batch do
+		local inst = batch[i]
+		for j = 1, #handlers do
+			handlers[j](inst)
+		end
+	end
+end
+
+function TSG_InstRegister(id, handler)
+	TSG_InstHandlers[id] = handler
+	if not TSG_InstConn then
+		TSG_InstConn = workspace.DescendantAdded:Connect(function(inst)
+			TSG_InstQueue[#TSG_InstQueue + 1] = inst
+			if not TSG_InstScheduled then
+				TSG_InstScheduled = true
+				task.defer(TSG_InstFlush)
+			end
+		end)
+	end
+end
+
+function TSG_InstUnregister(id)
+	TSG_InstHandlers[id] = nil
+	if next(TSG_InstHandlers) == nil then
+		if TSG_InstConn then
+			TSG_InstConn:Disconnect()
+			TSG_InstConn = nil
+		end
+		table.clear(TSG_InstQueue)
+	end
+end
+
+-- ==========================================
 -- SHARED __namecall DISPATCHER + PLAYER LIST
 -- ==========================================
 -- Hooking game.__namecall is the most invasive thing this script does: while it
@@ -5820,13 +5877,13 @@ do
 		Rounding = 2,
 		Compact = true,
 		Callback = function(value)
-			disconnect("NL_Sounds_Added")
+			TSG_InstUnregister("NL_Sounds")
 			applySoundVolume(value)
-			track("NL_Sounds_Added", workspace.DescendantAdded:Connect(function(inst)
+			TSG_InstRegister("NL_Sounds", function(inst)
 				if inst:IsA("Sound") and Options.NL_Sounds then
 					pcall(function() inst.Volume = Options.NL_Sounds.Value end)
 				end
-			end))
+			end)
 		end,
 	})
 end
@@ -14876,7 +14933,7 @@ do
 		Text = "Low / Disable Textures",
 		Default = false,
 		Callback = function(state)
-			disconnect("LowTextures")
+			TSG_InstUnregister("LowTextures")
 			if state then
 				-- Walk the tree a node at a time instead of calling
 				-- workspace:GetDescendants(), which built one huge array up front
@@ -14899,14 +14956,15 @@ do
 					end
 				end)
 
-				-- Fast direct check: skip non-visual objects instantly with zero overhead
-				track("LowTextures", workspace.DescendantAdded:Connect(function(v)
+				-- Fast direct check, routed through the shared batched watcher so a
+				-- build preview isn't processed on the placement frame.
+				TSG_InstRegister("LowTextures", function(v)
 					if not (Toggles.LowTextures and Toggles.LowTextures.Value) then return end
 					local c = v.ClassName
 					if PBR_TYPES[c] or c == "MeshPart" or c == "Part" or c == "WedgePart" or c == "CornerWedgePart" or c == "TrussPart" then
 						simplifyObject(v)
 					end
-				end))
+				end)
 			end
 		end,
 	})
@@ -15045,105 +15103,69 @@ VisualFPS:AddCheckbox("NoGrass", {
 })
 
 do
-	-- Effect templates removed outright when this is ticked. Every entry is
-	-- { rootTag, <child names...> }. "RS" means ReplicatedStorage, "WS" means
-	-- workspace, and "SPS" means StarterPlayerScripts, which the engine clones
-	-- into the player's PlayerScripts on join - the live copy is the one that
-	-- actually plays the effects - so both the template and the live copy are
-	-- purged. Destroying an instance cannot be undone, so unticking only re-arms
-	-- the checkbox: rejoin to get them back.
-	local REMOVE_PATHS = {
-		{ "RS", "Other", "SamuraiEffects" },
-		{ "RS", "Other", "Explosion" },
-		{ "RS", "Other", "CannonSmoke" },
-		{ "RS", "Other", "CannonExplosion" },
-		{ "RS", "Particles", "UpwardsIceSmoke" },
-		{ "RS", "game", "ImperialShip", "Body", "FIRE" },
-		{ "RS", "game", "Items", "models", "Torch", "FireEmitter" },
-		{ "SPS", "ArenaController", "Particles", "Clouds" },
-		{ "SPS", "ArenaController", "Particles", "CloudsSigil" },
-		{ "SPS", "ArenaController", "Particles", "EvilEmitter" },
-		{ "SPS", "ArenaController", "Particles", "Collection" },
-		{ "SPS", "ArenaController", "Particles", "PurpleSkull" },
-		{ "SPS", "ArenaController", "CircleRing" },
-		{ "SPS", "ArenaController", "RadiusSmoke" },
-		-- Spawned explosion clones: effectModules.Explosion parents each clone to
-		-- workspace.misc. The template above stops new ones; this purges the live
-		-- clones the moment they appear.
-		{ "WS", "misc", "Explosion" },
+	-- "Disable Fire Effects": switches off Fire / Sparkles / Smoke emitters and
+	-- removes the templates the game clones them from. World emitters are
+	-- snapshotted so the world part is reversible; the templates are deleted for
+	-- the session (and re-deleted if the game rebuilds them).
+	local FIRE_CLASSES = {
+		Fire = true,
+		Sparkles = true,
+		Smoke = true,
 	}
 
-	local function getRoots(tag)
-		local roots = {}
-		if tag == "RS" then
-			roots[1] = ReplicatedStorage
-		elseif tag == "WS" then
-			roots[1] = workspace
-		else
-			local starterPlayer = game:GetService("StarterPlayer")
-			local template = starterPlayer and starterPlayer:FindFirstChild("StarterPlayerScripts")
-			if template then roots[#roots + 1] = template end
-			local live = LocalPlayer:FindFirstChild("PlayerScripts")
-			if live then roots[#roots + 1] = live end
+	-- Containers that hold fire/emitter templates. Deleting the Fire/Sparkles/
+	-- Smoke instances inside them stops the effect being cloned into the world.
+	local RepStorage = game:GetService("ReplicatedStorage")
+	local REMOVE_PATHS = {
+		{ RepStorage, { "Other" } },
+		{ RepStorage, { "Particles" } },
+		{ game:GetService("StarterPlayer"), { "StarterPlayerScripts" } },
+	}
+
+	local fireOrig = setmetatable({}, { __mode = "k" })
+	local WATCHERS = {}
+	local armedNames = {}
+
+	local function disableFire(v)
+		if not v or not FIRE_CLASSES[v.ClassName] then return end
+		if fireOrig[v] == nil then
+			fireOrig[v] = v.Enabled
 		end
-		return roots
+		pcall(function() v.Enabled = false end)
 	end
 
-	local function resolveFrom(root, names, fromIndex)
-		local node = root
-		for i = fromIndex, #names do
+	local function resolveFrom(entry)
+		local node = entry[1]
+		for _, name in ipairs(entry[2]) do
 			if not node then return nil end
-			node = node:FindFirstChild(names[i])
+			node = node:FindFirstChild(name)
 		end
 		return node
 	end
 
-	-- One watcher per distinct parent, so a re-added target is deleted again.
-	local WATCHERS = {}
-	for i = 1, #REMOVE_PATHS do
-		local path = REMOVE_PATHS[i]
-		local key = table.concat(path, "/", 1, #path - 1)
-		local watcher = WATCHERS[key]
-		if not watcher then
-			watcher = { tag = path[1], parentNames = {}, targets = {} }
-			for j = 2, #path - 1 do
-				watcher.parentNames[#watcher.parentNames + 1] = path[j]
+	local function watchContainer(key, container)
+		if WATCHERS[key] then return end
+		WATCHERS[key] = container.ChildAdded:Connect(function(child)
+			if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value and FIRE_CLASSES[child.ClassName] then
+				pcall(child.Destroy, child)
 			end
-			WATCHERS[key] = watcher
-		end
-		watcher.targets[path[#path]] = true
+		end)
 	end
 
-	local armedNames = {}
-	-- Originals for the fire/sparkle/smoke half of this combined toggle so it can
-	-- be undone; the emitter templates below are destroyed and cannot come back.
-	local fireOrig = setmetatable({}, { __mode = "k" })
-
-	local function disableFire(inst)
-		if not (inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke")) then return end
-		if fireOrig[inst] == nil then
-			fireOrig[inst] = inst.Enabled
-		end
-		pcall(function() inst.Enabled = false end)
-	end
-
-	local function watchContainer(connectionName, container, targets)
-		track(connectionName, container.ChildAdded:Connect(function(v)
-			if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value and targets[v.Name] then
-				pcall(function() v:Destroy() end)
-			end
-		end))
-		armedNames[#armedNames + 1] = connectionName
-	end
-
+	-- Deletes the fire templates already present and arms a watcher so they are
+	-- re-deleted if the game rebuilds the container.
 	local function armWatchers()
-		for key, watcher in pairs(WATCHERS) do
-			local roots = getRoots(watcher.tag)
-			for r = 1, #roots do
-				local parent = resolveFrom(roots[r], watcher.parentNames, 1)
-				if parent then
-					watchContainer("RemoveEmitters/" .. key .. "/" .. r, parent, watcher.targets)
+		for i = 1, #REMOVE_PATHS do
+			local key = "RemoveEmitters_" .. i
+			local container = resolveFrom(REMOVE_PATHS[i])
+			if container and not armedNames[key] then
+				for _, child in ipairs(container:GetChildren()) do
+					if FIRE_CLASSES[child.ClassName] then
+						pcall(child.Destroy, child)
+					end
 				end
+				watchContainer(key, container)
+				armedNames[key] = true
 			end
 		end
 	end
@@ -15152,54 +15174,52 @@ do
 		Text = "Disable Fire Effects",
 		Default = false,
 		Callback = function(state)
-			disconnect("NL_Fire_Added")
-			for i = 1, #armedNames do
-				disconnect(armedNames[i])
+			TSG_InstUnregister("RemoveEmitters")
+			disconnect("RemoveEmitters_Lighting")
+			for key, conn in pairs(WATCHERS) do
+				pcall(function() conn:Disconnect() end)
+				WATCHERS[key] = nil
 			end
 			table.clear(armedNames)
 
-			if not state then
-				-- Put the fire/sparkle/smoke back; the destroyed emitter templates
-				-- cannot be brought back.
-				for inst, old in pairs(fireOrig) do
-					if inst.Parent then
-						pcall(function() inst.Enabled = old end)
+			if state then
+				-- Disable what already exists, yielding so large maps don't hitch.
+				task.spawn(function()
+					local containers = { workspace, game:GetService("Lighting") }
+					for _, container in ipairs(containers) do
+						local descendants = container:GetDescendants()
+						for i = 1, #descendants do
+							if not (Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value) then break end
+							disableFire(descendants[i])
+							if i % 300 == 0 then task.wait() end
+						end
+					end
+				end)
+
+				-- Catch emitters streamed or spawned later, off the placement frame.
+				TSG_InstRegister("RemoveEmitters", function(v)
+					if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value and FIRE_CLASSES[v.ClassName] then
+						disableFire(v)
+					end
+				end)
+
+				track("RemoveEmitters_Lighting", game:GetService("Lighting").ChildAdded:Connect(function(v)
+					if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value and FIRE_CLASSES[v.ClassName] then
+						disableFire(v)
+					end
+				end))
+
+				armWatchers()
+				Library:Notify({ Title = "Disable Fire Effects", Description = "Enabled", Time = 2 })
+			else
+				for v, wasEnabled in pairs(fireOrig) do
+					if v and v.Parent and wasEnabled then
+						pcall(function() v.Enabled = true end)
 					end
 				end
 				table.clear(fireOrig)
-				return
+				Library:Notify({ Title = "Disable Fire Effects", Description = "Disabled", Time = 2 })
 			end
-
-			-- Fire half: switch off every live fire/sparkle/smoke and keep new ones off.
-			for _, inst in ipairs(workspace:GetDescendants()) do
-				disableFire(inst)
-			end
-			track("NL_Fire_Added", workspace.DescendantAdded:Connect(function(inst)
-				if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
-					disableFire(inst)
-				end
-			end))
-
-			local removed, total = 0, 0
-			for i = 1, #REMOVE_PATHS do
-				local roots = getRoots(REMOVE_PATHS[i][1])
-				for r = 1, #roots do
-					total = total + 1
-					local node = resolveFrom(roots[r], REMOVE_PATHS[i], 2)
-					if node then
-						pcall(function() node:Destroy() end)
-						removed = removed + 1
-					end
-				end
-			end
-
-			Library:Notify({
-				Title = "Remove Emitters",
-				Description = removed > 0 and ("Removed " .. removed .. " of " .. total) or "Nothing found to remove",
-				Time = 3,
-			})
-
-			armWatchers()
 		end,
 	})
 end
@@ -15261,7 +15281,7 @@ TSG_AntiLagGroup:AddCheckbox("DisableShadows", {
 	Callback = function(state)
 		if state == TSG_ShadowApplied then return end
 		TSG_ShadowApplied = state
-		disconnect("DisableShadows_New")
+		TSG_InstUnregister("DisableShadows")
 
 		local lighting = game:GetService("Lighting")
 		-- Don't switch the sun shadows back on if another performance toggle
@@ -15301,10 +15321,10 @@ TSG_AntiLagGroup:AddCheckbox("DisableShadows", {
 			end)
 
 			-- Catch anything streamed in later (new parts, characters, props).
-			track("DisableShadows_New", workspace.DescendantAdded:Connect(function(v)
+			TSG_InstRegister("DisableShadows", function(v)
 				if not (Toggles.DisableShadows and Toggles.DisableShadows.Value) then return end
 				killShadow(v)
-			end))
+			end)
 		else
 			for part, original in pairs(TSG_ShadowRestore) do
 				pcall(function()
@@ -15357,7 +15377,7 @@ do
 		Text = "Remove Particles",
 		Default = false,
 		Callback = function(state)
-			disconnect("RemoveParticles_Workspace")
+			TSG_InstUnregister("RemoveParticles")
 			disconnect("RemoveParticles_Lighting")
 
 			if state then
@@ -15379,12 +15399,12 @@ do
 					end
 				end)
 
-				-- Direct fast class check without spawning leaking sub-connections per instance
-				track("RemoveParticles_Workspace", workspace.DescendantAdded:Connect(function(v)
+				-- Direct fast class check, routed through the shared batched watcher.
+				TSG_InstRegister("RemoveParticles", function(v)
 					if Toggles.RemoveParticles and Toggles.RemoveParticles.Value and PARTICLE_CLASSES[v.ClassName] then
 						disableParticle(v)
 					end
-				end))
+				end)
 
 				track("RemoveParticles_Lighting", game:GetService("Lighting").ChildAdded:Connect(function(v)
 					if Toggles.RemoveParticles and Toggles.RemoveParticles.Value and PARTICLE_CLASSES[v.ClassName] then
@@ -15748,7 +15768,6 @@ TSG_AntiLagGroup:AddCheckbox("LowGraphics", {
 TSG_NoLagBox = Tabs.Visuals:AddLeftGroupbox("NO LAG CONFIG", "sliders-horizontal")
 
 TSG_NLHandlers = {}
-TSG_NLConn = nil
 TSG_NLThrottle = false
 TSG_NLPendingSweep = {}
 TSG_NLSweepScheduled = false
@@ -15761,10 +15780,11 @@ function TSG_NLScan(inst)
 	end
 end
 
+-- Route through the shared batched instance watcher instead of holding our own
+-- workspace.DescendantAdded connection, so new instances (build previews
+-- included) are queued and flushed once per frame rather than handled inline.
 function TSG_NLConnect()
-	if not TSG_NLConn then
-		TSG_NLConn = workspace.DescendantAdded:Connect(TSG_NLScan)
-	end
+	TSG_InstRegister("NL_Engine", TSG_NLScan)
 end
 
 -- Applies every handler that registered this frame to what already exists, in a
@@ -15806,9 +15826,8 @@ function TSG_NLUnregister(id)
 	if handler and handler.restore then
 		pcall(handler.restore)
 	end
-	if next(TSG_NLHandlers) == nil and TSG_NLConn then
-		TSG_NLConn:Disconnect()
-		TSG_NLConn = nil
+	if next(TSG_NLHandlers) == nil then
+		TSG_InstUnregister("NL_Engine")
 	end
 end
 
@@ -17480,17 +17499,17 @@ local function applyClearWeather(state)
 			disableWeatherParticles(workspace.CurrentCamera)
 		end
 
-		disconnect("ClearWeather_DescendantAdded")
-		track("ClearWeather_DescendantAdded", workspace.DescendantAdded:Connect(function(desc)
+		TSG_InstUnregister("ClearWeather")
+		TSG_InstRegister("ClearWeather", function(desc)
 			if Toggles.ClearWeather and Toggles.ClearWeather.Value and desc:IsA("ParticleEmitter") then
 				local name = desc.Name:lower()
 				if name:find("rain") or name:find("snow") or name:find("storm") or name:find("fog") or name:find("cloud") or name:find("weather") or name:find("drop") then
 					pcall(function() desc.Enabled = false end)
 				end
 			end
-		end))
+		end)
 	else
-		disconnect("ClearWeather_DescendantAdded")
+		TSG_InstUnregister("ClearWeather")
 		local atmo = lighting:FindFirstChildOfClass("Atmosphere")
 		if atmo then
 			pcall(function()
