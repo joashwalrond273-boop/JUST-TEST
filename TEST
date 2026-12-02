@@ -14798,9 +14798,9 @@ MerchantsGroup:AddButton({
 -- ==========================================
 local VisualLeft = Tabs.Visuals:AddLeftGroupbox("PLAYER ESP", "scan-eye")
 local VisualFPS = Tabs.Visuals:AddRightGroupbox("FPS BOOSTER", "zap")
--- Anti-Lag Plus hosts the heavier perf toggles. Kept global on purpose:
+-- NO LAG hosts the heavier perf toggles. Kept global on purpose:
 -- the main chunk is already at Luau's 200-local register limit.
-TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("ANTI-LAG PLUS", "wind")
+TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("NO LAG", "wind")
 
 -- ==========================================
 -- Flips CastShadow on every part of one character. The old code opened a fresh
@@ -15196,106 +15196,6 @@ pcall(function()
 	if oldCC then oldCC:Destroy() end
 end)
 
--- Hide NPCs: stops the game's AI models from being drawn on this client only.
--- It uses LocalTransparencyModifier, a local-only render multiplier, so the
--- parts are never actually changed or replicated - the game (and our own AI
--- features) still see and can target the NPCs, they just are not rendered. Big
--- win on servers that keep a lot of NPCs on screen.
-do
-	-- instance -> the value we overwrote, so switching off restores it exactly.
-	local original = setmetatable({}, { __mode = "k" })
-	local hiddenModels = setmetatable({}, { __mode = "k" })
-
-	local function hideModel(model)
-		if not model or hiddenModels[model] then return end
-		hiddenModels[model] = true
-		for _, d in ipairs(model:GetDescendants()) do
-			if d:IsA("BasePart") then
-				original[d] = d.LocalTransparencyModifier
-				pcall(function() d.LocalTransparencyModifier = 1 end)
-			elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Highlight") then
-				original[d] = d.Enabled
-				pcall(function() d.Enabled = false end)
-			end
-		end
-	end
-
-	local function showModel(model)
-		if not model then return end
-		hiddenModels[model] = nil
-		for _, d in ipairs(model:GetDescendants()) do
-			local prev = original[d]
-			if prev ~= nil then
-				if d:IsA("BasePart") then
-					pcall(function() d.LocalTransparencyModifier = prev end)
-				else
-					pcall(function() d.Enabled = prev end)
-				end
-				original[d] = nil
-			end
-		end
-	end
-
-	-- The game keeps its NPCs as direct children of these two folders.
-	local NPC_FOLDERS = { "AI_Server", "AI_Client" }
-
-	-- Catch NPCs that spawn or stream in later, per folder.
-	local watchers = {}
-	local function watchFolder(folder)
-		if not folder or watchers[folder] then return end
-		watchers[folder] = true
-		track("HideNPCs_" .. folder.Name, folder.ChildAdded:Connect(function(model)
-			if Toggles.HideNPCs and Toggles.HideNPCs.Value then
-				hideModel(model)
-			end
-		end))
-	end
-
-	for _, name in ipairs(NPC_FOLDERS) do
-		local folder = workspace:FindFirstChild(name)
-		if folder then watchFolder(folder) end
-	end
-	-- The folders may not exist yet at load time; pick them up when they appear.
-	track("HideNPCs_Workspace", workspace.ChildAdded:Connect(function(child)
-		if (child.Name == "AI_Server" or child.Name == "AI_Client")
-			and Toggles.HideNPCs and Toggles.HideNPCs.Value then
-			watchFolder(child)
-			for _, model in ipairs(child:GetChildren()) do
-				hideModel(model)
-			end
-		end
-	end))
-
-	VisualFPS:AddCheckbox("HideNPCs", {
-		Text = "Hide NPCs",
-		Default = false,
-		Callback = function(state)
-			if state then
-				for _, name in ipairs(NPC_FOLDERS) do
-					local folder = workspace:FindFirstChild(name)
-					if folder then
-						for _, model in ipairs(folder:GetChildren()) do
-							hideModel(model)
-						end
-					end
-				end
-				Library:Notify({ Title = "Hide NPCs", Description = "Enabled", Time = 2 })
-			else
-				-- Snapshot the keys first: showModel clears entries as we go.
-				local models = {}
-				for model in pairs(hiddenModels) do
-					table.insert(models, model)
-				end
-				for _, model in ipairs(models) do
-					showModel(model)
-				end
-				table.clear(original)
-				Library:Notify({ Title = "Hide NPCs", Description = "Disabled", Time = 2 })
-			end
-		end,
-	})
-end
-
 TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 	Text = "Uncap FPS",
 	Default = false,
@@ -15607,6 +15507,121 @@ do
 	})
 end
 
+-- Hide NPCs: strips every NPC/AI model in the game's AI folders from the local
+-- view. Uses LocalTransparencyModifier (client-only, no replication) for parts
+-- and disables Gui/Highlight/Decal objects so nothing is drawn. The per-part
+-- transparent render pass is skipped entirely, which is a large saving when a
+-- map is full of NPCs.
+do
+	local original = setmetatable({}, { __mode = "k" })
+	local hiddenModels = setmetatable({}, { __mode = "k" })
+
+	local function hideInstance(inst)
+		if inst:IsA("BasePart") then
+			original[inst] = inst.LocalTransparencyModifier
+			inst.LocalTransparencyModifier = 1
+		elseif inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") or inst:IsA("Highlight") then
+			original[inst] = inst.Enabled
+			inst.Enabled = false
+		elseif inst:IsA("Decal") or inst:IsA("Texture") then
+			original[inst] = inst.Transparency
+			inst.Transparency = 1
+		end
+	end
+
+	local function restoreInstance(inst)
+		local value = original[inst]
+		if value == nil then return end
+		if inst:IsA("BasePart") then
+			inst.LocalTransparencyModifier = value
+		elseif inst:IsA("BillboardGui") or inst:IsA("SurfaceGui") or inst:IsA("Highlight") then
+			inst.Enabled = value
+		elseif inst:IsA("Decal") or inst:IsA("Texture") then
+			inst.Transparency = value
+		end
+		original[inst] = nil
+	end
+
+	local function hideModel(model)
+		if hiddenModels[model] then return end
+		hiddenModels[model] = true
+		hideInstance(model)
+		for _, inst in ipairs(model:GetDescendants()) do
+			hideInstance(inst)
+		end
+	end
+
+	local function showModel(model)
+		if not hiddenModels[model] then return end
+		hiddenModels[model] = nil
+		restoreInstance(model)
+		for _, inst in ipairs(model:GetDescendants()) do
+			restoreInstance(inst)
+		end
+	end
+
+	local NPC_FOLDERS = { "AI_Server", "AI_Client" }
+
+	local function forEachNPC(fn)
+		for _, folderName in ipairs(NPC_FOLDERS) do
+			local folder = workspace:FindFirstChild(folderName)
+			if folder then
+				for _, child in ipairs(folder:GetChildren()) do
+					fn(child)
+				end
+			end
+		end
+	end
+
+	local function watchFolder(folder)
+		local connName = "HideNPCs_" .. folder.Name
+		disconnect(connName)
+		track(connName, folder.ChildAdded:Connect(function(child)
+			if Toggles.HideNPCs and Toggles.HideNPCs.Value then
+				hideModel(child)
+			end
+		end))
+	end
+
+	for _, folderName in ipairs(NPC_FOLDERS) do
+		local folder = workspace:FindFirstChild(folderName)
+		if folder then
+			watchFolder(folder)
+		end
+	end
+
+	-- Catch AI folders that stream in after the script loads.
+	track("HideNPCs_FolderScan", workspace.ChildAdded:Connect(function(child)
+		for _, folderName in ipairs(NPC_FOLDERS) do
+			if child.Name == folderName then
+				watchFolder(child)
+				if Toggles.HideNPCs and Toggles.HideNPCs.Value then
+					for _, npc in ipairs(child:GetChildren()) do
+						hideModel(npc)
+					end
+				end
+			end
+		end
+	end))
+
+	TSG_AntiLagGroup:AddCheckbox("HideNPCs", {
+		Text = "Hide NPCs",
+		Default = false,
+		Callback = function(state)
+			if state then
+				forEachNPC(hideModel)
+			else
+				forEachNPC(showModel)
+			end
+			Library:Notify({
+				Title = "Hide NPCs",
+				Description = state and "NPCs hidden." or "NPCs restored.",
+				Time = 2,
+			})
+		end,
+	})
+end
+
 -- Remote spam filter. A client can only intercept remote calls made from its own
 -- VM (for example another script running in the same executor); calls that leave
 -- someone else's machine for the server are never visible to us. So this caps
@@ -15701,6 +15716,348 @@ TSG_AntiLagGroup:AddCheckbox("LowGraphics", {
 	Text = "Boost Performance",
 	Default = false,
 })
+
+-- ==========================================
+-- NO LAG CONFIG (opposite column) + shared engine
+-- ==========================================
+-- The heavier features below each snap a property on many live instances
+-- (textures, materials, lights, sounds...). Rather than open one
+-- workspace.DescendantAdded watcher per feature, they share the single watcher
+-- created here: a feature registers a handler { matches(inst), apply(inst) }
+-- and owns a weak "originals" table so it can be undone. The watcher only
+-- exists while at least one feature is registered.
+-- Globals on purpose: the main chunk is already at Luau's 200-local register limit.
+TSG_NoLagBox = Tabs.Visuals:AddLeftGroupbox("NO LAG CONFIG", "sliders-horizontal")
+
+TSG_NLHandlers = {}
+TSG_NLConn = nil
+TSG_NLThrottle = false
+TSG_NLPendingSweep = {}
+TSG_NLSweepScheduled = false
+
+function TSG_NLScan(inst)
+	for _, h in pairs(TSG_NLHandlers) do
+		if h.matches(inst) then
+			h.apply(inst)
+		end
+	end
+end
+
+function TSG_NLConnect()
+	if not TSG_NLConn then
+		TSG_NLConn = workspace.DescendantAdded:Connect(TSG_NLScan)
+	end
+end
+
+-- Applies every handler that registered this frame to what already exists, in a
+-- single workspace:GetDescendants() pass. Batching matters because a preset can
+-- switch on a dozen features at once (a dozen sweeps would stutter the client).
+function TSG_NLFlushSweep()
+	TSG_NLSweepScheduled = false
+	if next(TSG_NLPendingSweep) == nil then return end
+	local list = {}
+	for _, h in pairs(TSG_NLPendingSweep) do
+		list[#list + 1] = h
+	end
+	TSG_NLPendingSweep = {}
+	pcall(function()
+		for _, inst in ipairs(workspace:GetDescendants()) do
+			for _, h in ipairs(list) do
+				if h.matches(inst) then
+					h.apply(inst)
+				end
+			end
+		end
+	end)
+end
+
+function TSG_NLRegister(id, handler)
+	TSG_NLHandlers[id] = handler
+	TSG_NLPendingSweep[id] = handler
+	if not TSG_NLSweepScheduled then
+		TSG_NLSweepScheduled = true
+		task.defer(TSG_NLFlushSweep)
+	end
+	TSG_NLConnect()
+end
+
+function TSG_NLUnregister(id)
+	local handler = TSG_NLHandlers[id]
+	TSG_NLHandlers[id] = nil
+	TSG_NLPendingSweep[id] = nil
+	if handler and handler.restore then
+		pcall(handler.restore)
+	end
+	if next(TSG_NLHandlers) == nil and TSG_NLConn then
+		TSG_NLConn:Disconnect()
+		TSG_NLConn = nil
+	end
+end
+
+-- Shared shape for the common "snap one property on matching instances" feature.
+function TSG_NLSimple(id, matches, prop, value, text)
+	local originals = setmetatable({}, { __mode = "k" })
+	TSG_NoLagBox:AddCheckbox(id, {
+		Text = text,
+		Default = false,
+		Callback = function(state)
+			if state then
+				TSG_NLRegister(id, {
+					matches = matches,
+					apply = function(inst)
+						if originals[inst] == nil then
+							originals[inst] = inst[prop]
+						end
+						pcall(function() inst[prop] = value end)
+					end,
+					restore = function()
+						for inst, old in pairs(originals) do
+							if inst.Parent then
+								pcall(function() inst[prop] = old end)
+							end
+						end
+						table.clear(originals)
+					end,
+				})
+			else
+				TSG_NLUnregister(id)
+			end
+		end,
+	})
+end
+
+-- ---- Rendering ----
+TSG_NLSimple("NL_Textures", function(inst)
+	return inst:IsA("Decal") or inst:IsA("Texture")
+end, "Transparency", 1, "Disable Textures")
+
+TSG_NLSimple("NL_Materials", function(inst)
+	return inst:IsA("BasePart")
+end, "Material", Enum.Material.Plastic, "Disable Materials")
+
+TSG_NLSimple("NL_Lights", function(inst)
+	return inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight")
+end, "Enabled", false, "Disable Lights")
+
+TSG_NLSimple("NL_Fire", function(inst)
+	return inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke")
+end, "Enabled", false, "Disable Fire Effects")
+
+TSG_NLSimple("NL_Billboard", function(inst)
+	if not inst:IsA("BillboardGui") then return false end
+	local model = inst:FindFirstAncestorOfClass("Model")
+	return not (model and Players:GetPlayerFromCharacter(model))
+end, "Enabled", false, "Hide Billboard Clutter")
+
+-- ---- Physics ----
+TSG_NLSimple("NL_Touch", function(inst)
+	if not inst:IsA("BasePart") then return false end
+	local char = LocalPlayer.Character
+	if char and inst:IsDescendantOf(char) then return false end
+	return true
+end, "CanTouch", false, "Disable Touch Events")
+
+-- ---- Audio ----
+TSG_NLSimple("NL_Sounds", function(inst)
+	return inst:IsA("Sound")
+end, "Volume", 0, "Disable Sounds")
+
+-- ---- Atmosphere / Clouds ----
+do
+	local savedAtm = nil
+	local savedClouds = nil
+	TSG_NoLagBox:AddCheckbox("NL_Atmosphere", {
+		Text = "Disable Atmosphere",
+		Default = false,
+		Callback = function(state)
+			pcall(function()
+				local lighting = game:GetService("Lighting")
+				local atm = lighting:FindFirstChildOfClass("Atmosphere")
+				local clouds = lighting:FindFirstChildOfClass("Clouds")
+				if state then
+					if atm then
+						savedAtm = { Density = atm.Density, Haze = atm.Haze, Glare = atm.Glare, Offset = atm.Offset }
+						atm.Density = 0
+						atm.Haze = 0
+						atm.Glare = 0
+					end
+					if clouds then
+						savedClouds = clouds.Enabled
+						clouds.Enabled = false
+					end
+				else
+					if atm and savedAtm then
+						atm.Density = savedAtm.Density
+						atm.Haze = savedAtm.Haze
+						atm.Glare = savedAtm.Glare
+						atm.Offset = savedAtm.Offset
+						savedAtm = nil
+					end
+					if clouds and savedClouds ~= nil then
+						clouds.Enabled = savedClouds
+						savedClouds = nil
+					end
+				end
+			end)
+		end,
+	})
+end
+
+-- ---- Streaming distance ----
+do
+	local savedRadius = nil
+	TSG_NoLagBox:AddCheckbox("NL_Streaming", {
+		Text = "Reduce Streaming Distance",
+		Default = false,
+		Callback = function(state)
+			pcall(function()
+				if state then
+					savedRadius = workspace.StreamingTargetRadius
+					workspace.StreamingTargetRadius = math.min(savedRadius, 256)
+				elseif savedRadius then
+					workspace.StreamingTargetRadius = savedRadius
+					savedRadius = nil
+				end
+			end)
+		end,
+	})
+end
+
+-- ---- Animations ----
+do
+	local conn = nil
+	local lastRun = 0
+	TSG_NoLagBox:AddCheckbox("NL_Animations", {
+		Text = "Disable Animations",
+		Default = false,
+		Callback = function(state)
+			if state then
+				local function stopAll()
+					for _, player in ipairs(Players:GetPlayers()) do
+						local char = player.Character
+						local hum = char and char:FindFirstChildOfClass("Humanoid")
+						local animator = hum and hum:FindFirstChildOfClass("Animator")
+						if animator then
+							for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+								pcall(function() track:Stop(0) end)
+							end
+						end
+					end
+				end
+				stopAll()
+				conn = RunService.Heartbeat:Connect(function()
+					if os.clock() - lastRun >= 0.25 then
+						lastRun = os.clock()
+						stopAll()
+					end
+				end)
+			else
+				if conn then
+					conn:Disconnect()
+					conn = nil
+				end
+			end
+		end,
+	})
+end
+
+-- ---- Throttle heavy update loops (same effect as Boost Performance) ----
+TSG_NoLagBox:AddCheckbox("NL_Throttle", {
+	Text = "Throttle Updates",
+	Default = false,
+	Callback = function(state)
+		TSG_NLThrottle = state == true
+	end,
+})
+
+-- ---- Garbage-collector hint ----
+do
+	local conn = nil
+	local acc = 0
+	TSG_NoLagBox:AddCheckbox("NL_GC", {
+		Text = "GC Hint",
+		Default = false,
+		Callback = function(state)
+			if state then
+				conn = RunService.Heartbeat:Connect(function(dt)
+					acc = acc + dt
+					if acc >= 1 then
+						acc = 0
+						pcall(function() collectgarbage("step") end)
+					end
+				end)
+			else
+				if conn then
+					conn:Disconnect()
+					conn = nil
+				end
+			end
+		end,
+	})
+end
+
+-- ---- Master switches ----
+TSG_NoLagBox:AddDivider()
+
+TSG_NL_KEYS = {
+	"NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard",
+	"NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations",
+	"NL_Throttle", "NL_GC", "NL_Streaming",
+}
+
+function TSG_NLSetMany(list, state)
+	for _, key in ipairs(list) do
+		local toggle = Toggles[key]
+		if toggle then
+			toggle:SetValue(state)
+		end
+	end
+end
+
+TSG_NoLagBox:AddCheckbox("NL_Aggressive", {
+	Text = "Aggressive Mode",
+	Default = false,
+	Callback = function(state)
+		if state then
+			TSG_NLSetMany({ "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_GC" }, true)
+		end
+	end,
+})
+
+TSG_NoLagBox:AddDropdown("NL_Profile", {
+	Text = "Performance Profile",
+	Values = { "Off", "Balanced", "FPS", "Max" },
+	Default = "Off",
+	Callback = function(value)
+		local profiles = {
+			Off = {},
+			Balanced = { "NL_Textures", "NL_Lights", "NL_Fire", "NL_Billboard" },
+			FPS = { "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds" },
+			Max = { "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
+		}
+		TSG_NLSetMany(TSG_NL_KEYS, false)
+		TSG_NLSetMany(profiles[value] or {}, true)
+	end,
+})
+
+-- ---- Live FPS / memory readout ----
+do
+	local label = TSG_NoLagBox:AddLabel("FPS: -- | Mem: -- MB")
+	local acc = 0
+	local frames = 0
+	track("NL_Readout", RunService.Heartbeat:Connect(function(dt)
+		acc = acc + dt
+		frames = frames + 1
+		if acc >= 1 then
+			local fps = math.floor(frames / acc + 0.5)
+			acc = 0
+			frames = 0
+			pcall(function()
+				label:SetText(("FPS: %d | Mem: %d MB"):format(fps, math.floor(game:GetService("Stats"):GetTotalMemoryUsageMb())))
+			end)
+		end
+	end))
+end
 
 VisualLeft:AddToggle("PlayerESP", {
 	Text = "Enabled",
@@ -15810,6 +16167,9 @@ VisualEnv:AddDropdown("WeatherControl", {
 -- Master performance switch used by the heavy render loops. Global function on
 -- purpose: the main chunk is already at Luau's 200-local register limit.
 function TSG_LowGraphics()
+	if TSG_NLThrottle == true then
+		return true
+	end
 	return (Toggles and Toggles.LowGraphics and Toggles.LowGraphics.Value) == true
 end
 
@@ -18502,6 +18862,15 @@ Library:OnUnload(function()
 	end
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
+	end
+	if Options.NL_Profile and Options.NL_Profile.Value ~= "Off" then
+		Options.NL_Profile:SetValue("Off")
+	end
+	for _, _nlKey in ipairs({ "NL_Textures", "NL_Materials", "NL_Lights", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
+		local _nlToggle = Toggles[_nlKey]
+		if _nlToggle and _nlToggle.Value then
+			_nlToggle:SetValue(false)
+		end
 	end
 	if Toggles.BlockRemoteSpam and Toggles.BlockRemoteSpam.Value then
 		Toggles.BlockRemoteSpam:SetValue(false)
