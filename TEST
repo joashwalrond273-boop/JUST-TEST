@@ -5801,6 +5801,36 @@ MainRight:AddButton({
 	end,
 })
 
+-- Sound Volume: relocated from the NO LAG/CULLING config into the Player
+-- SETTINGS tab as a slider. 0 mutes every Sound; new sounds are caught too.
+do
+	local function applySoundVolume(value)
+		for _, inst in ipairs(workspace:GetDescendants()) do
+			if inst:IsA("Sound") then
+				pcall(function() inst.Volume = value end)
+			end
+		end
+	end
+
+	MainRight:AddSlider("NL_Sounds", {
+		Text = "Sound Volume",
+		Default = 1,
+		Min = 0,
+		Max = 1,
+		Rounding = 2,
+		Compact = true,
+		Callback = function(value)
+			disconnect("NL_Sounds_Added")
+			applySoundVolume(value)
+			track("NL_Sounds_Added", workspace.DescendantAdded:Connect(function(inst)
+				if inst:IsA("Sound") and Options.NL_Sounds then
+					pcall(function() inst.Volume = Options.NL_Sounds.Value end)
+				end
+			end))
+		end,
+	})
+end
+
 
 -- Infinite stamina, no fall damage, anti lava (Behavior > Disabled on workspace.Characters.[name] or Character itself)
 local function hookCharFolderBehaviors()
@@ -14824,13 +14854,13 @@ local function setPlayerShadows(castShadow)
 	end
 end
 
--- Master-switch helpers. Declared up here because the Performance Profile and
--- Aggressive Mode controls now live in the CULLING box, which is built earlier
--- than this helper's original location. Globals on purpose: the main chunk is at
--- Luau's 200-local register limit.
+-- Master-switch helpers. Declared up here because the Performance Profile control
+-- lives in the CULLING box, which is built earlier than this helper's original
+-- location. Globals on purpose: the main chunk is at Luau's 200-local register
+-- limit.
 TSG_NL_KEYS = {
-	"NL_Materials", "NL_Fire", "NL_Billboard",
-	"NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations",
+	"NL_Materials", "NL_Billboard",
+	"NL_Atmosphere", "NL_Touch", "NL_Animations",
 	"NL_Throttle", "NL_GC", "NL_Streaming",
 }
 
@@ -14959,46 +14989,6 @@ VisualFPS:AddCheckbox("DisableRenderFog", {
 		end
 	end,
 })
-
--- Fire Effects: relocated here so it sits under Disable Render Fog. Implemented
--- standalone instead of via the shared CULLING engine because this checkbox
--- belongs to the FPS BOOSTER box, which is created before that engine exists.
-do
-	local fireOrig = setmetatable({}, { __mode = "k" })
-	local function applyFire(inst)
-		if inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke") then
-			if fireOrig[inst] == nil then
-				fireOrig[inst] = inst.Enabled
-			end
-			pcall(function() inst.Enabled = false end)
-		end
-	end
-
-	VisualFPS:AddCheckbox("NL_Fire", {
-		Text = "Disable Fire Effects",
-		Default = false,
-		Callback = function(state)
-			disconnect("NL_Fire_Added")
-			if state then
-				for _, inst in ipairs(workspace:GetDescendants()) do
-					applyFire(inst)
-				end
-				track("NL_Fire_Added", workspace.DescendantAdded:Connect(function(inst)
-					if Toggles.NL_Fire and Toggles.NL_Fire.Value then
-						applyFire(inst)
-					end
-				end))
-			else
-				for inst, old in pairs(fireOrig) do
-					if inst.Parent then
-						pcall(function() inst.Enabled = old end)
-					end
-				end
-				table.clear(fireOrig)
-			end
-		end,
-	})
-end
 
 VisualFPS:AddCheckbox("NoWaterBlur", {
 	Text = "No Water Blur",
@@ -15144,6 +15134,17 @@ do
 	end
 
 	local armedNames = {}
+	-- Originals for the fire/sparkle/smoke half of this combined toggle so it can
+	-- be undone; the emitter templates below are destroyed and cannot come back.
+	local fireOrig = setmetatable({}, { __mode = "k" })
+
+	local function disableFire(inst)
+		if not (inst:IsA("Fire") or inst:IsA("Sparkles") or inst:IsA("Smoke")) then return end
+		if fireOrig[inst] == nil then
+			fireOrig[inst] = inst.Enabled
+		end
+		pcall(function() inst.Enabled = false end)
+	end
 
 	local function watchContainer(connectionName, container, targets)
 		track(connectionName, container.ChildAdded:Connect(function(v)
@@ -15167,18 +15168,36 @@ do
 	end
 
 	VisualFPS:AddCheckbox("RemoveEmitters", {
-		Text = "Remove Emitters",
+		Text = "Disable Fire Effects",
 		Default = false,
 		Callback = function(state)
+			disconnect("NL_Fire_Added")
 			for i = 1, #armedNames do
 				disconnect(armedNames[i])
 			end
 			table.clear(armedNames)
 
 			if not state then
-				-- Already destroyed; there is nothing to bring back.
+				-- Put the fire/sparkle/smoke back; the destroyed emitter templates
+				-- cannot be brought back.
+				for inst, old in pairs(fireOrig) do
+					if inst.Parent then
+						pcall(function() inst.Enabled = old end)
+					end
+				end
+				table.clear(fireOrig)
 				return
 			end
+
+			-- Fire half: switch off every live fire/sparkle/smoke and keep new ones off.
+			for _, inst in ipairs(workspace:GetDescendants()) do
+				disableFire(inst)
+			end
+			track("NL_Fire_Added", workspace.DescendantAdded:Connect(function(inst)
+				if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
+					disableFire(inst)
+				end
+			end))
 
 			local removed, total = 0, 0
 			for i = 1, #REMOVE_PATHS do
@@ -15204,47 +15223,6 @@ do
 	})
 end
 
-VisualFPS:AddCheckbox("FullBright", {
-	Text = "Full Bright",
-	Default = false,
-	Callback = function(state)
-		pcall(function()
-			local lighting = game:GetService("Lighting")
-			if state then
-				lighting.Brightness = (Options.FullBrightValue and Options.FullBrightValue.Value) or 1.5
-				lighting.GlobalShadows = false
-				lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
-				lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
-			else
-				lighting.Brightness = 1
-				lighting.GlobalShadows = true
-				lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
-				lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
-			end
-		end)
-	end,
-})
-
-VisualFPS:AddSlider("FullBrightValue", {
-	Text = "Brightness",
-	Default = 1.5,
-	Min = 0,
-	Max = 3,
-	Rounding = 1,
-	Compact = true,
-})
-
--- Live-apply the brightness slider while Full Bright is on.
-if Options.FullBrightValue then
-	Options.FullBrightValue:OnChanged(function()
-		if Toggles.FullBright and Toggles.FullBright.Value then
-			pcall(function()
-				game:GetService("Lighting").Brightness = Options.FullBrightValue.Value
-			end)
-		end
-	end)
-end
-
 pcall(function()
 	local lighting = game:GetService("Lighting")
 	local oldBlur = lighting:FindFirstChild("TSG_Smoothness_Blur")
@@ -15263,9 +15241,9 @@ TSG_AntiLagGroup:AddDropdown("NL_Profile", {
 		if not TSG_NLSetMany then return end
 		local profiles = {
 			Off = {},
-			Balanced = { "NL_Materials", "NL_Fire", "NL_Billboard" },
-			FPS = { "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds" },
-			Max = { "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
+			Balanced = { "NL_Materials", "NL_Billboard" },
+			FPS = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch" },
+			Max = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
 		}
 		TSG_NLSetMany(TSG_NL_KEYS, false)
 		TSG_NLSetMany(profiles[value] or {}, true)
@@ -15801,16 +15779,6 @@ TSG_AntiLagGroup:AddCheckbox("LowGraphics", {
 	Default = false,
 })
 
-TSG_AntiLagGroup:AddCheckbox("NL_Aggressive", {
-	Text = "Aggressive Mode",
-	Default = false,
-	Callback = function(state)
-		if state and TSG_NLSetMany then
-			TSG_NLSetMany({ "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_GC" }, true)
-		end
-	end,
-})
-
 -- ==========================================
 -- NO LAG CONFIG (opposite column) + shared engine
 -- ==========================================
@@ -15943,9 +15911,7 @@ TSG_NLSimple("NL_Touch", function(inst)
 end, "CanTouch", false, "Disable Touch Events")
 
 -- ---- Audio ----
-TSG_NLSimple("NL_Sounds", function(inst)
-	return inst:IsA("Sound")
-end, "Volume", 0, "Disable Sounds")
+-- Disable Sounds now lives in the Player SETTINGS tab as the "Sound Volume" slider.
 
 -- ---- Atmosphere / Clouds ----
 do
@@ -16072,6 +16038,16 @@ do
 	})
 end
 
+TSG_NoLagBox:AddCheckbox("NL_Aggressive", {
+	Text = "Aggressive Mode",
+	Default = false,
+	Callback = function(state)
+		if state and TSG_NLSetMany then
+			TSG_NLSetMany({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_GC" }, true)
+		end
+	end,
+})
+
 -- ---- Live FPS / memory readout (window footer) ----
 -- The Obsidian window "Footer" is a plain string, so this drives the footer
 -- label directly: find it once by its branding text, then refresh every second.
@@ -16188,6 +16164,47 @@ task.spawn(function()
 end)
 
 local VisualEnv = Tabs.Visuals:AddLeftGroupbox("ENVIRONMENT", "sun")
+
+VisualEnv:AddCheckbox("FullBright", {
+	Text = "Full Bright",
+	Default = false,
+	Callback = function(state)
+		pcall(function()
+			local lighting = game:GetService("Lighting")
+			if state then
+				lighting.Brightness = (Options.FullBrightValue and Options.FullBrightValue.Value) or 1.5
+				lighting.GlobalShadows = false
+				lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
+				lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
+			else
+				lighting.Brightness = 1
+				lighting.GlobalShadows = true
+				lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
+				lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
+			end
+		end)
+	end,
+})
+
+VisualEnv:AddSlider("FullBrightValue", {
+	Text = "Brightness",
+	Default = 1.5,
+	Min = 0,
+	Max = 3,
+	Rounding = 1,
+	Compact = true,
+})
+
+-- Live-apply the brightness slider while Full Bright is on.
+if Options.FullBrightValue then
+	Options.FullBrightValue:OnChanged(function()
+		if Toggles.FullBright and Toggles.FullBright.Value then
+			pcall(function()
+				game:GetService("Lighting").Brightness = Options.FullBrightValue.Value
+			end)
+		end
+	end)
+end
 
 VisualEnv:AddSlider("ControlTheHours", {
 	Text = "Control The Hours",
@@ -18917,7 +18934,10 @@ Library:OnUnload(function()
 	if Options.NL_Profile and Options.NL_Profile.Value ~= "Off" then
 		Options.NL_Profile:SetValue("Off")
 	end
-	for _, _nlKey in ipairs({ "NL_Materials", "NL_Fire", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Sounds", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
+	if Options.NL_Sounds then
+		Options.NL_Sounds:SetValue(1)
+	end
+	for _, _nlKey in ipairs({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
 		local _nlToggle = Toggles[_nlKey]
 		if _nlToggle and _nlToggle.Value then
 			_nlToggle:SetValue(false)
