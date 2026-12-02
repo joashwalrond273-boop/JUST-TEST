@@ -3112,11 +3112,10 @@ AdvanceHealConfig:AddSlider("AutoEatCooldown", {
 	Compact = true,
 })
 
--- SETTINGS and HUDS sit side by side in one right tabbox. Globals on purpose:
--- the main chunk is already at Luau's 200-local register limit.
-PlayerSettingsTabBox = Tabs.Player:AddRightTabbox()
-MainRight = PlayerSettingsTabBox:AddTab("SETTINGS", "settings")
-HudsGroup = PlayerSettingsTabBox:AddTab("HUDS", "layout-dashboard")
+-- SETTINGS and HUDS sit side by side in one right tabbox. It was swapped with
+-- MISC, so it now lives in the MAIN tab's right column (created further down,
+-- after SPECTATE/TELEPORT, to keep it at the bottom of that column). Globals on
+-- purpose: the main chunk is already at Luau's 200-local register limit.
 
 -- ============================================================================
 -- MAIN TAB (COSMETICS / CONFIG / SPECTATE)
@@ -3370,15 +3369,21 @@ for _, folder in ipairs(soundFolders) do
 	end
 end
 
--- SPECTATE and TELEPORT sit side by side in one right tabbox. It is created
--- here (before MISC) so it sits above MISC in the right column. Global on
+-- SPECTATE and TELEPORT sit side by side in one right tabbox. Global on
 -- purpose: the main chunk is already at Luau's 200-local limit.
 MainSideTabBox = Tabs.Main:AddRightTabbox()
 
--- MISC group: hit sounds, hit effect and Redeem Codes. It is a right-column
--- groupbox created after the Spectate/Teleport tabbox, so it sits below it.
--- Global on purpose: the main chunk is already at Luau's 200-local limit.
-MiscGroup = Tabs.Main:AddRightGroupbox("MISC", "sparkles")
+-- SETTINGS / HUDS now live in the MAIN tab's right column (swapped with MISC),
+-- created here so they sit below the Spectate/Teleport tabbox. Globals on
+-- purpose: the main chunk is already at Luau's 200-local limit.
+PlayerSettingsTabBox = Tabs.Main:AddRightTabbox()
+MainRight = PlayerSettingsTabBox:AddTab("SETTINGS", "settings")
+HudsGroup = PlayerSettingsTabBox:AddTab("HUDS", "layout-dashboard")
+
+-- MISC group: hit sounds, hit effect and Redeem Codes. It now lives in the
+-- PLAYER tab's right column (swapped with SETTINGS/HUDS). Global on purpose:
+-- the main chunk is already at Luau's 200-local limit.
+MiscGroup = Tabs.Player:AddRightGroupbox("MISC", "sparkles")
 
 MiscGroup:AddCheckbox("HitSound", {
 	Text = "Hit Sounds",
@@ -4912,6 +4917,8 @@ SpectateGroup:AddDropdown("SpectatePlayerList", {
 	Default = "",
 })
 
+SpectateGroup:AddDivider()
+
 SpectateGroup:AddCheckbox("Freecam", {
 	Text = "Freecam",
 	Default = false,
@@ -5325,11 +5332,6 @@ HudsGroup:AddCheckbox("SessionStatsHud", {
 	Default = false,
 })
 
-HudsGroup:AddCheckbox("PerfHud", {
-	Text = "Ping / FPS HUD",
-	Default = false,
-})
-
 HudsGroup:AddCheckbox("BossSpawnNotifier", {
 	Text = "Boss Spawn Notifier",
 	Default = false,
@@ -5396,7 +5398,7 @@ do
 		local frame = Instance.new("Frame")
 		frame.Name = "Panel"
 		frame.Position = UDim2.new(0, 16, 0, 190)
-		frame.Size = UDim2.new(0, 230, 0, 20)
+		frame.Size = UDim2.new(0, 150, 0, 16)
 		frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 		frame.BackgroundTransparency = 0.25
 		frame.BorderSizePixel = 0
@@ -5418,7 +5420,7 @@ do
 		statsLabel.Position = UDim2.new(0, 6, 0, 0)
 		statsLabel.BackgroundTransparency = 1
 		statsLabel.Font = Enum.Font.Code
-		statsLabel.TextSize = 11
+		statsLabel.TextSize = 9
 		statsLabel.TextColor3 = Color3.fromRGB(0, 244, 255)
 		statsLabel.TextXAlignment = Enum.TextXAlignment.Left
 		statsLabel.Text = "SESSION 00:00"
@@ -5478,120 +5480,6 @@ do
 		end))
 
 		Library:Notify({ Title = "Session Stats HUD", Description = "Enabled", Time = 2 })
-	end)
-end
-
-do
-	local perfRunning = false
-	local perfGui = nil
-	local perfLabel = nil
-	local perfFrames = 0
-	local perfLastUpdate = 0
-
-	local function buildPerfHud()
-		local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if not playerGui then return end
-
-		perfGui = Instance.new("ScreenGui")
-		perfGui.Name = "XenoPerfHud"
-		perfGui.ResetOnSpawn = false
-		perfGui.IgnoreGuiInset = true
-		perfGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		perfGui.Parent = playerGui
-
-		local frame = Instance.new("Frame")
-		frame.Name = "Panel"
-		frame.Position = UDim2.new(0, 16, 0, 60)
-		frame.Size = UDim2.new(0, 150, 0, 20)
-		frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-		frame.BackgroundTransparency = 0.25
-		frame.BorderSizePixel = 0
-		frame.Active = true
-		frame.Parent = perfGui
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 5)
-		corner.Parent = frame
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(0, 244, 255)
-		stroke.Transparency = 0.4
-		stroke.Thickness = 1
-		stroke.Parent = frame
-
-		perfLabel = Instance.new("TextLabel")
-		perfLabel.Size = UDim2.new(1, -12, 1, 0)
-		perfLabel.Position = UDim2.new(0, 6, 0, 0)
-		perfLabel.BackgroundTransparency = 1
-		perfLabel.Font = Enum.Font.Code
-		perfLabel.TextSize = 11
-		perfLabel.TextColor3 = Color3.fromRGB(0, 244, 255)
-		perfLabel.TextXAlignment = Enum.TextXAlignment.Left
-		perfLabel.Text = "PING --ms   FPS --"
-		perfLabel.Parent = frame
-
-		local dragging, dragStart, dragPos = false, nil, nil
-		frame.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragStart = input.Position
-				dragPos = frame.Position
-				input.Changed:Connect(function()
-					if input.UserInputState == Enum.UserInputState.End then
-						dragging = false
-					end
-				end)
-			end
-		end)
-		frame.InputChanged:Connect(function(input)
-			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local delta = input.Position - dragStart
-				frame.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + delta.X, dragPos.Y.Scale, dragPos.Y.Offset + delta.Y)
-			end
-		end)
-	end
-
-	Toggles.PerfHud:OnChanged(function()
-		perfRunning = false
-		disconnect("PerfHud_Render")
-
-		if perfGui then
-			perfGui:Destroy()
-			perfGui = nil
-			perfLabel = nil
-		end
-
-		if not Toggles.PerfHud.Value then
-			Library:Notify({ Title = "Ping / FPS HUD", Description = "Disabled", Time = 2 })
-			return
-		end
-
-		buildPerfHud()
-		perfRunning = true
-		perfFrames = 0
-		perfLastUpdate = tick()
-
-		track("PerfHud_Render", RunService.RenderStepped:Connect(function()
-			if not perfRunning or not perfLabel then return end
-
-			perfFrames = perfFrames + 1
-			local now = tick()
-			local elapsed = now - perfLastUpdate
-			if elapsed < 0.25 then return end
-
-			local fps = math.floor(perfFrames / elapsed + 0.5)
-			perfFrames = 0
-			perfLastUpdate = now
-
-			local ping = 0
-			pcall(function()
-				ping = math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5)
-			end)
-
-			perfLabel.Text = string.format("PING %dms   FPS %d", ping, fps)
-		end))
-
-		Library:Notify({ Title = "Ping / FPS HUD", Description = "Enabled", Time = 2 })
 	end)
 end
 
@@ -8195,7 +8083,8 @@ do
 
 		local frame = Instance.new("Frame")
 		frame.Name = "Panel"
-		frame.Position = UDim2.new(0, 16, 0, 230)
+		-- Sits where the removed Ping / FPS HUD used to be (top-left, under the title).
+		frame.Position = UDim2.new(0, 16, 0, 60)
 		frame.Size = UDim2.new(0, 112, 0, 30)
 		frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 		frame.BackgroundTransparency = 0.25
@@ -11158,10 +11047,12 @@ end)
 -- ==========================================
 -- MOVEMENT
 -- ==========================================
-local MoveLeft = Tabs.Movement:AddLeftGroupbox("SPEED", "gauge")
--- SWIM is created here, right after SPEED, so it sits in the left column
--- directly under the SPEED box.
-local MoveSwimBoost = Tabs.Movement:AddLeftGroupbox("SWIM", "droplet")
+-- SPEED and SWIM sit side by side in one left tabbox, the same way CAMLOCK
+-- pairs with its CONFIG tab. Global on purpose: the main chunk is at Luau's
+-- 200-local limit.
+MoveSpeedSwimBox = Tabs.Movement:AddLeftTabbox()
+local MoveLeft = MoveSpeedSwimBox:AddTab("SPEED", "gauge")
+local MoveSwimBoost = MoveSpeedSwimBox:AddTab("SWIM", "droplet")
 local MoveRight = Tabs.Movement:AddRightGroupbox("ADVANCE FLY SCRIPT", "plane")
 
 MoveRight:AddCheckbox("InvisibleFlyToggle", {
@@ -11498,207 +11389,6 @@ task.spawn(function()
 	if updateMountVisibility then
 		updateMountVisibility()
 	end
-end)
-
--- Created in the right column. Its LayoutOrder is set below the default 0 so it
--- sorts above the ADVANCE FLY SCRIPT box instead of under MOUNT AURA.
-local MoveBoatSpeed = Tabs.Movement:AddRightGroupbox("BOAT SPEED", "anchor")
-MoveBoatSpeed.BoxHolder.LayoutOrder = -1
-
-MoveBoatSpeed:AddCheckbox("BoatSpeedToggle", {
-	Text = "Boat Speed",
-	Default = false,
-})
-
-MoveBoatSpeed:AddSlider("BoatSpeedValue", {
-	Text = "Boat Speed Value",
-	Default = 0.9,
-	Min = 0.1,
-	Max = 5,
-	Rounding = 1,
-	Compact = true,
-})
-
--- The boat slider only makes sense while its parent toggle is on, so hide it
--- until then. Global on purpose: the main chunk is at Luau's 200-local limit.
-function updateBoatVisibility()
-	local speedOn = (Toggles.BoatSpeedToggle and Toggles.BoatSpeedToggle.Value) or false
-
-	if Options.BoatSpeedValue then
-		Options.BoatSpeedValue.Visible = speedOn
-		if Options.BoatSpeedValue.Holder then
-			Options.BoatSpeedValue.Holder.Visible = speedOn
-		end
-	end
-
-	if MoveBoatSpeed and MoveBoatSpeed.Resize then
-		MoveBoatSpeed:Resize()
-	end
-end
-
-do
-	local boatPlatform = nil
-
-	local function destroyBoatPlatform()
-		if boatPlatform then
-			pcall(function() boatPlatform:Destroy() end)
-			boatPlatform = nil
-		end
-	end
-
-	Toggles.BoatSpeedToggle:OnChanged(function()
-		local function getCurrentBoat()
-			local humanoid = getHumanoid()
-			local seat = humanoid and humanoid.SeatPart
-			if not seat then return nil end
-			local boats = workspace:FindFirstChild("boats")
-			if not boats then return nil end
-			if seat:FindFirstAncestorOfClass("Folder") == boats then
-				return seat:FindFirstAncestorOfClass("Model")
-			end
-			return nil
-		end
-
-		local originalY = nil
-		local boatCFrame = nil
-		-- Cached part list for the boat we are currently in. Rebuilding it with
-		-- GetDescendants() on every physics step was the single heaviest thing
-		-- this feature did, so it is only rebuilt when the boat actually changes.
-		local cachedBoat = nil
-		local cachedBoatParts = nil
-		local cachedSeat = nil
-		local platformParked = false
-		local nextPartRefresh = 0
-		local nextPartFreeze = 0
-
-		local function enableBoatSpeed()
-			disconnect("boat_hover")
-			originalY = nil
-			boatCFrame = nil
-			cachedBoat = nil
-			cachedBoatParts = nil
-			cachedSeat = nil
-			platformParked = true
-			nextPartRefresh = 0
-			nextPartFreeze = 0
-
-			pcall(function()
-				boatPlatform = Instance.new("Part")
-				boatPlatform.Name = "BoatPlatform"
-				boatPlatform.Anchored = true
-				boatPlatform.Size = Vector3.new(20, 1, 20)
-				boatPlatform.Transparency = 1
-				boatPlatform.CanCollide = true
-				boatPlatform.CanTouch = false
-				boatPlatform.CanQuery = false
-				boatPlatform.CastShadow = false
-				boatPlatform.Position = Vector3.new(0, -500, 0)
-				boatPlatform.Parent = workspace
-			end)
-
-			track("boat_hover",
-				RunService.Stepped:Connect(
-					function()
-						local now = tick()
-						local humanoid = getHumanoid()
-						local seat = humanoid and humanoid.SeatPart
-
-						-- Only re-detect the boat when the seat actually changed
-						-- (boarded / left / swapped) or the boat vanished. While you
-						-- are not in a boat this becomes essentially free instead of
-						-- running seat lookups 60x a second.
-						if seat ~= cachedSeat or (cachedBoat and not cachedBoat.Parent) then
-							cachedSeat = seat
-							local detected = seat and getCurrentBoat() or nil
-							if detected ~= cachedBoat then
-								cachedBoat = detected
-								cachedBoatParts = nil
-								boatCFrame = nil
-								originalY = nil
-								platformParked = false
-							end
-							if not cachedBoat then
-								-- Park the platform once, then stop touching it.
-								if boatPlatform and not platformParked then
-									platformParked = true
-									boatPlatform.Position = Vector3.new(0, -500, 0)
-								end
-								return
-							end
-						end
-
-						local boat = cachedBoat
-						if not boat or not humanoid then
-							return
-						end
-
-						if not boatCFrame then
-							boatCFrame = boat:GetPivot()
-						end
-						if not originalY then
-							originalY = boatCFrame.Position.Y
-						end
-
-						if not cachedBoatParts or now >= nextPartRefresh then
-							nextPartRefresh = now + 5
-							local parts = {}
-							for _, v in ipairs(boat:GetDescendants()) do
-								if v:IsA("Part") or v:IsA("MeshPart") or v:IsA("Union") then
-									table.insert(parts, v)
-								end
-							end
-							cachedBoatParts = parts
-						end
-
-						-- Zeroing every part's velocity is the pricey half of this
-						-- loop, so it runs at ~20 Hz. PivotTo already re-pins the
-						-- whole boat each step, so drift cannot build up in between.
-						if now >= nextPartFreeze then
-							nextPartFreeze = now + 0.05
-							for _, v in ipairs(cachedBoatParts) do
-								if v.Parent and v.AssemblyLinearVelocity.Magnitude > 0.01 then
-									v.Velocity = Vector3.zero
-								end
-							end
-						end
-
-						boat:PivotTo(boatCFrame)
-						local parent = humanoid.Parent
-						if parent and not parent:GetAttribute("inTerrain") then
-							boatCFrame =
-								boatCFrame - Vector3.new(0, boatCFrame.Position.Y - originalY, 0)
-						end
-						local speedMult = Options.BoatSpeedValue and Options.BoatSpeedValue.Value or 0.9
-						boatCFrame = boatCFrame + humanoid.MoveDirection * speedMult
-
-						if boatPlatform then
-							local pos = boatCFrame.Position
-							boatPlatform.CFrame = CFrame.new(pos.X, pos.Y - 3, pos.Z)
-						end
-					end
-				)
-			)
-		end
-
-		local function disableBoatSpeed()
-			disconnect("boat_hover")
-			destroyBoatPlatform()
-		end
-
-		if Toggles.BoatSpeedToggle.Value then
-			enableBoatSpeed()
-		else
-			disableBoatSpeed()
-		end
-
-		updateBoatVisibility()
-	end)
-end
-
-updateBoatVisibility()
-task.spawn(function()
-	task.wait(0.05)
-	updateBoatVisibility()
 end)
 
 Toggles.SpeedHack:OnChanged(function()
@@ -14952,26 +14642,8 @@ end
 do
 	local PBR_TYPES = { SurfaceAppearance = true, Texture = true, Decal = true }
 
-	-- The ocean has to stay see-through. Flattening the map to Plastic turned the
-	-- water parts into solid blue slabs, so anything that reads as water - by
-	-- name, by a glassy material, or by a translucent blue tint - is skipped
-	-- here, along with its PBR textures, so the sea keeps its clear look.
-	local function isWater(v)
-		if not v or not v.Parent then return false end
-		local n = v.Name:lower()
-		if n:find("water") or n:find("ocean") or n:find("sea") then return true end
-		if v:IsA("BasePart") then
-			local m = v.Material
-			if m == Enum.Material.Glass or m == Enum.Material.ForceField then return true end
-			local c = v.Color
-			if v.Transparency > 0.1 and c.B > c.R + 0.15 and c.B > c.G + 0.05 then return true end
-		end
-		return false
-	end
-
 	local function simplifyObject(v)
 		if not v or not v.Parent then return end
-		if isWater(v) or isWater(v.Parent) then return end
 		local c = v.ClassName
 		if c == "MeshPart" or c == "Part" or c == "WedgePart" or c == "CornerWedgePart" or c == "TrussPart" then
 			if v.Material ~= Enum.Material.Plastic then
@@ -16303,12 +15975,17 @@ local function updateAllESP()
 	local maxDist = (Options and Options.ESPDistance and Options.ESPDistance.Value) or 500
 	local showDist = (Toggles and Toggles.ShowDistance and Toggles.ShowDistance.Value) or false
 	local boxEnabled = (Toggles and Toggles.BoxESP and Toggles.BoxESP.Value) or false
+	local cam = workspace.CurrentCamera
 
 	for _, player in ipairs(espPlayerList) do
 		local entry = espObjects[player]
 		if entry and entry.character and entry.root and entry.hum and entry.hum.Health > 0 then
 			local dist = myPos and (myPos - entry.root.Position).Magnitude or 0
-			local inRange = (dist <= maxDist)
+			-- Only draw ESP for players the camera can actually see. The
+			-- on-screen flag is false both off-screen and behind the camera, so
+			-- anyone outside the view is hidden and skipped entirely.
+			local rootScreen, onScreen = cam:WorldToViewportPoint(entry.root.Position)
+			local inRange = (dist <= maxDist) and onScreen
 
 			if inRange then
 				-- Re-enable the name/health billboard if it was switched off when
@@ -16324,7 +16001,7 @@ local function updateAllESP()
 						entry.box = createBoxDrawing()
 					end
 					if entry.box then
-						local rootPos, onScreen = workspace.CurrentCamera:WorldToViewportPoint(entry.root.Position)
+						local rootPos = rootScreen
 						if onScreen then
 							-- Cache the Head part: this ran a FindFirstChild for every
 							-- player on every ESP tick. It only changes on respawn.
@@ -18377,6 +18054,49 @@ SaveManager:LoadAutoloadConfig()
 -- config, if any, has already overridden the slider values).
 TSG_ApplyUIBackgroundTransparency(Options.UIBackgroundTransparency.Value / 100)
 TSG_ApplyBackgroundColorTransparency(Options.UIBackgroundColorTransparency.Value / 100)
+
+-- Backdrop gradient: the window backdrop keeps its dark theme colour at the top
+-- and bleeds into a soft light blue towards the bottom. It is a translucent
+-- overlay parented to the backdrop frames with ZIndex 0 so it paints on top of
+-- the frame's own background but stays behind the groupboxes / labels, which
+-- keeps the controls the theme colours while the empty window space fades blue.
+do
+	local function addBackdropGradient(host)
+		if not host then
+			return
+		end
+
+		local overlay = Instance.new("Frame")
+		overlay.Name = "TSG_BackdropGradient"
+		overlay.BackgroundColor3 = Color3.fromRGB(120, 185, 255)
+		overlay.BorderSizePixel = 0
+		overlay.Size = UDim2.new(1, 0, 1, 0)
+		overlay.Position = UDim2.new(0, 0, 0, 0)
+		overlay.ZIndex = 0
+		overlay.Active = false
+
+		local overlayCorner = Instance.new("UICorner")
+		overlayCorner.CornerRadius = UDim.new(0, Library.CornerRadius or 20)
+		overlayCorner.Parent = overlay
+
+		local gradient = Instance.new("UIGradient")
+		gradient.Name = "Fade"
+		gradient.Rotation = 90 -- top -> bottom
+		gradient.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255))
+		-- Invisible at the top (the backdrop colour shows through) fading to a
+		-- visible light blue at the bottom.
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(1, 0.45),
+		})
+		gradient.Parent = overlay
+
+		overlay.Parent = host
+	end
+
+	addBackdropGradient(Library.Window and Library.Window.MainFrame)
+	addBackdropGradient(Library.WindowContainer)
+end
 
 Library:OnUnload(function()
 	if Toggles.Reach and Toggles.Reach.Value then
