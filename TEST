@@ -15196,6 +15196,106 @@ pcall(function()
 	if oldCC then oldCC:Destroy() end
 end)
 
+-- Hide NPCs: stops the game's AI models from being drawn on this client only.
+-- It uses LocalTransparencyModifier, a local-only render multiplier, so the
+-- parts are never actually changed or replicated - the game (and our own AI
+-- features) still see and can target the NPCs, they just are not rendered. Big
+-- win on servers that keep a lot of NPCs on screen.
+do
+	-- instance -> the value we overwrote, so switching off restores it exactly.
+	local original = setmetatable({}, { __mode = "k" })
+	local hiddenModels = setmetatable({}, { __mode = "k" })
+
+	local function hideModel(model)
+		if not model or hiddenModels[model] then return end
+		hiddenModels[model] = true
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") then
+				original[d] = d.LocalTransparencyModifier
+				pcall(function() d.LocalTransparencyModifier = 1 end)
+			elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Highlight") then
+				original[d] = d.Enabled
+				pcall(function() d.Enabled = false end)
+			end
+		end
+	end
+
+	local function showModel(model)
+		if not model then return end
+		hiddenModels[model] = nil
+		for _, d in ipairs(model:GetDescendants()) do
+			local prev = original[d]
+			if prev ~= nil then
+				if d:IsA("BasePart") then
+					pcall(function() d.LocalTransparencyModifier = prev end)
+				else
+					pcall(function() d.Enabled = prev end)
+				end
+				original[d] = nil
+			end
+		end
+	end
+
+	-- The game keeps its NPCs as direct children of these two folders.
+	local NPC_FOLDERS = { "AI_Server", "AI_Client" }
+
+	-- Catch NPCs that spawn or stream in later, per folder.
+	local watchers = {}
+	local function watchFolder(folder)
+		if not folder or watchers[folder] then return end
+		watchers[folder] = true
+		track("HideNPCs_" .. folder.Name, folder.ChildAdded:Connect(function(model)
+			if Toggles.HideNPCs and Toggles.HideNPCs.Value then
+				hideModel(model)
+			end
+		end))
+	end
+
+	for _, name in ipairs(NPC_FOLDERS) do
+		local folder = workspace:FindFirstChild(name)
+		if folder then watchFolder(folder) end
+	end
+	-- The folders may not exist yet at load time; pick them up when they appear.
+	track("HideNPCs_Workspace", workspace.ChildAdded:Connect(function(child)
+		if (child.Name == "AI_Server" or child.Name == "AI_Client")
+			and Toggles.HideNPCs and Toggles.HideNPCs.Value then
+			watchFolder(child)
+			for _, model in ipairs(child:GetChildren()) do
+				hideModel(model)
+			end
+		end
+	end))
+
+	VisualFPS:AddCheckbox("HideNPCs", {
+		Text = "Hide NPCs",
+		Default = false,
+		Callback = function(state)
+			if state then
+				for _, name in ipairs(NPC_FOLDERS) do
+					local folder = workspace:FindFirstChild(name)
+					if folder then
+						for _, model in ipairs(folder:GetChildren()) do
+							hideModel(model)
+						end
+					end
+				end
+				Library:Notify({ Title = "Hide NPCs", Description = "Enabled", Time = 2 })
+			else
+				-- Snapshot the keys first: showModel clears entries as we go.
+				local models = {}
+				for model in pairs(hiddenModels) do
+					table.insert(models, model)
+				end
+				for _, model in ipairs(models) do
+					showModel(model)
+				end
+				table.clear(original)
+				Library:Notify({ Title = "Hide NPCs", Description = "Disabled", Time = 2 })
+			end
+		end,
+	})
+end
+
 TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 	Text = "Uncap FPS",
 	Default = false,
@@ -18396,6 +18496,9 @@ Library:OnUnload(function()
 	end
 	if Toggles.RemoveEmitters and Toggles.RemoveEmitters.Value then
 		Toggles.RemoveEmitters:SetValue(false)
+	end
+	if Toggles.HideNPCs and Toggles.HideNPCs.Value then
+		Toggles.HideNPCs:SetValue(false)
 	end
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
