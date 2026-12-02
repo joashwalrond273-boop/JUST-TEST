@@ -12169,11 +12169,11 @@ FarmAI:AddToggle("AiAura", {
 })
 
 FarmAI:AddCheckbox("BossHighlighter", {
-	Text = "Boss ESP",
+	Text = "Boss Tag",
 	Default = false,
 })
 
--- Boss ESP only makes sense alongside AI Aura, so keep it hidden until that is on.
+-- Boss Tag only makes sense alongside AI Aura, so keep it hidden until that is on.
 function updateBossESPVisibility()
 	local visible = (Toggles.AiAura and Toggles.AiAura.Value) or false
 	local option = Toggles.BossHighlighter
@@ -16026,30 +16026,12 @@ VisualLeft:AddCheckbox("ShowDistance", {
 	Title = "Show Distance Color",
 })
 
-VisualLeft:AddCheckbox("OutlineESP", {
-	Text = "Outline ESP",
-	Default = false,
-}):AddColorPicker("OutlineESPColor", {
-	Default = Color3.fromRGB(255, 255, 255),
-	Title = "Outline ESP Color",
-})
-
 VisualLeft:AddCheckbox("BoxESP", {
 	Text = "Box ESP",
 	Default = false,
 }):AddColorPicker("BoxESPColor", {
 	Default = Color3.fromRGB(255, 255, 255),
 	Title = "Box ESP Color",
-})
-
-VisualLeft:AddCheckbox("PlayerHealthBar", {
-	Text = "Health Bar",
-	Default = false,
-})
-
-VisualLeft:AddCheckbox("ShowHealthText", {
-	Text = "Health Numbers",
-	Default = false,
 })
 
 VisualLeft:AddCheckbox("SpeedESP", {
@@ -16207,9 +16189,6 @@ local espObjects = {}
 -- Refreshed only when someone joins or leaves.
 -- Kept global on purpose: the main chunk is at Luau's 200-local register limit.
 espPlayerList = {}
--- Reused scratch list of the players whose outline should be live this tick,
--- sorted nearest-first. One shared table so the ESP loop allocates nothing.
-espHLCandidates = {}
 function refreshESPPlayerList()
 	local list = {}
 	for _, p in ipairs(TSG_PlayerList) do
@@ -16245,7 +16224,6 @@ local function removePlayerESP(player)
 	local entry = espObjects[player]
 	if entry then
 		if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
-		if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
 		if entry.box then pcall(function() entry.box:Destroy() end) end
 		if entry.charCon then pcall(function() entry.charCon:Disconnect() end) end
 		espObjects[player] = nil
@@ -16296,7 +16274,6 @@ local function getOrCreateESP(player)
 	if not character then
 		if entry then
 			if entry.billboard then entry.billboard.Enabled = false end
-			if entry.highlight then entry.highlight.Enabled = false end
 			if entry.box then entry.box.Visible = false end
 		end
 		return nil
@@ -16307,7 +16284,6 @@ local function getOrCreateESP(player)
 	if not root or not hum or hum.Health <= 0 then
 		if entry then
 			if entry.billboard then entry.billboard.Enabled = false end
-			if entry.highlight then entry.highlight.Enabled = false end
 			if entry.box then entry.box.Visible = false end
 		end
 		return nil
@@ -16316,7 +16292,6 @@ local function getOrCreateESP(player)
 	if not entry or entry.character ~= character then
 		if entry then
 			if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
-			if entry.highlight then pcall(function() entry.highlight:Destroy() end) end
 			if entry.box then pcall(function() entry.box:Destroy() end) end
 		end
 
@@ -16324,14 +16299,12 @@ local function getOrCreateESP(player)
 		local pColor = (Options and Options.PlayerESPColor and Options.PlayerESPColor.Value) or Color3.fromRGB(255, 255, 255)
 		local dColor = (Options and Options.ShowDistanceColor and Options.ShowDistanceColor.Value) or Color3.fromRGB(255, 255, 255)
 		local showDist = (Toggles and Toggles.ShowDistance and Toggles.ShowDistance.Value) or false
-		local showHealth = (Toggles and Toggles.PlayerHealthBar and Toggles.PlayerHealthBar.Value) or false
-		local showHpText = (Toggles and Toggles.ShowHealthText and Toggles.ShowHealthText.Value) or false
 		local espMasterOn = (Toggles and Toggles.PlayerESP and Toggles.PlayerESP.Value) or false
 
 		-- Ultra-lightweight native BillboardGui (0% Lua overhead, Engine C++ rendered)
 		local billboard = Instance.new("BillboardGui")
 		billboard.Name = "TSG_Billboard"
-		billboard.Size = UDim2.fromOffset(150, 48)
+		billboard.Size = UDim2.fromOffset(150, 32)
 		billboard.StudsOffset = Vector3.new(0, 3.2, 0)
 		billboard.AlwaysOnTop = true
 		billboard.Adornee = root
@@ -16372,39 +16345,6 @@ local function getOrCreateESP(player)
 		distLabel.Visible = showDist
 		distLabel.Parent = container
 
-		local healthBg = Instance.new("Frame")
-		healthBg.Name = "HealthBg"
-		healthBg.Size = UDim2.new(0, 60, 0, 3)
-		healthBg.Position = UDim2.new(0.5, -30, 0, 30)
-		healthBg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-		healthBg.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		healthBg.BorderSizePixel = 1
-		healthBg.Visible = showHealth
-		healthBg.Parent = container
-
-		local healthFill = Instance.new("Frame")
-		healthFill.Name = "HealthFill"
-		healthFill.Size = UDim2.new(1, 0, 1, 0)
-		healthFill.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
-		healthFill.BorderSizePixel = 0
-		healthFill.Parent = healthBg
-
-		local hpText = Instance.new("TextLabel")
-		hpText.Name = "HPText"
-		hpText.Size = UDim2.new(1, 0, 0, 10)
-		hpText.Position = UDim2.new(0, 0, 0, 34)
-		hpText.BackgroundTransparency = 1
-		hpText.TextColor3 = Color3.fromRGB(0, 255, 120)
-		hpText.TextStrokeTransparency = 0.3
-		hpText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-		hpText.Font = Enum.Font.GothamBold
-		hpText.TextSize = 10
-		hpText.Text = "100 HP"
-		hpText.Visible = showHpText
-		hpText.Parent = container
-
-		-- Outline ESP is created lazily by the update loop, and only for players
-		-- close enough to be worth the extra render pass.
 		entry = {
 			player = player,
 			character = character,
@@ -16413,18 +16353,7 @@ local function getOrCreateESP(player)
 			head = character:FindFirstChild("Head"),
 			nameLabel = nameLabel,
 			distLabel = distLabel,
-			healthBg = healthBg,
-			healthFill = healthFill,
-			hpText = hpText,
-			highlight = nil,
 			lastDist = -1,
-			lastHealth = -1,
-			-- Auto-heal detection state: health sampled once a second; a steady
-			-- +3/s gain is the giveaway for auto heal.
-			healLastTime = nil,
-			healLastHealth = nil,
-			healStreak = 0,
-			healFlagged = false,
 		}
 		espObjects[player] = entry
 	else
@@ -16433,9 +16362,6 @@ local function getOrCreateESP(player)
 		entry.head = character:FindFirstChild("Head")
 		if entry.billboard and entry.billboard.Adornee ~= root then
 			entry.billboard.Adornee = root
-		end
-		if entry.highlight and entry.highlight.Adornee ~= character then
-			entry.highlight.Adornee = character
 		end
 	end
 
@@ -16466,10 +16392,7 @@ local function updateAllESP()
 	end
 
 	local maxDist = (Options and Options.ESPDistance and Options.ESPDistance.Value) or 500
-	local outlineEnabled = (Toggles and Toggles.OutlineESP and Toggles.OutlineESP.Value) or false
 	local showDist = (Toggles and Toggles.ShowDistance and Toggles.ShowDistance.Value) or false
-	local showHealth = (Toggles and Toggles.PlayerHealthBar and Toggles.PlayerHealthBar.Value) or false
-	local showHpText = (Toggles and Toggles.ShowHealthText and Toggles.ShowHealthText.Value) or false
 	local boxEnabled = (Toggles and Toggles.BoxESP and Toggles.BoxESP.Value) or false
 
 	for _, player in ipairs(espPlayerList) do
@@ -16484,19 +16407,6 @@ local function updateAllESP()
 				-- left ESP Distance once never got their billboard back.
 				if entry.billboard and not entry.billboard.Enabled then
 					entry.billboard.Enabled = true
-				end
-
-				-- Outline ESP. Highlights are the single most expensive part of player
-				-- ESP: each one forces an extra full-model draw pass, and an AlwaysOnTop
-				-- one cannot be occluded, so the cost stacks straight up with the number
-				-- of players on screen. Queue the in-range players here and only keep
-				-- the nearest few live (applied after the loop).
-				local hlRange = TSG_LowGraphics() and 120 or 250
-				if outlineEnabled and inRange and (dist <= hlRange) then
-					entry._espDist = dist
-					espHLCandidates[#espHLCandidates + 1] = entry
-				elseif entry.highlight and entry.highlight.Enabled then
-					entry.highlight.Enabled = false
 				end
 
 				-- Box ESP
@@ -16529,20 +16439,14 @@ local function updateAllESP()
 					entry.box.Visible = false
 				end
 
-				-- Throttled text and health updates (0 FPS drop)
+				-- Throttled text updates (0 FPS drop)
 				if inRange and shouldThrottle then
-					-- Keep the depth / overdraw settings in sync with the current
+					-- Keep the billboard's overdraw setting in sync with the current
 					-- Boost Performance state so flipping it live applies to players
-					-- that already have a billboard or highlight.
+					-- that already have a billboard.
 					local boost = TSG_LowGraphics()
 					if entry.billboard and entry.billboard.AlwaysOnTop == boost then
 						entry.billboard.AlwaysOnTop = not boost
-					end
-					if entry.highlight then
-						local wantDepth = boost and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
-						if entry.highlight.DepthMode ~= wantDepth then
-							entry.highlight.DepthMode = wantDepth
-						end
 					end
 
 					if showDist then
@@ -16559,109 +16463,13 @@ local function updateAllESP()
 							entry.distLabel.Visible = false
 						end
 					end
-
-					if showHealth then
-					local curHealth = entry.hum.Health
-						if entry.lastHealth ~= curHealth then
-							entry.lastHealth = curHealth
-							local maxH = entry.hum.MaxHealth > 0 and entry.hum.MaxHealth or 100
-							local pct = math.clamp(curHealth / maxH, 0, 1)
-							entry.healthFill.Size = UDim2.new(pct, 0, 1, 0)
-							entry.healthFill.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 1, 1)
-						end
-						if not entry.healthBg.Visible then
-							entry.healthBg.Visible = true
-						end
-					else
-						if entry.healthBg.Visible then
-							entry.healthBg.Visible = false
-						end
-					end
-
-					if showHpText then
-						local curHealth = math.floor(entry.hum.Health)
-						local hpStr = tostring(curHealth) .. " HP"
-						if entry.hpText.Text ~= hpStr then
-							entry.hpText.Text = hpStr
-						end
-
-						-- Auto-heal detection: sample health once a second. A steady
-						-- +3/s gain sustained over several seconds only happens with
-						-- auto heal, so flag it and paint the number red.
-						if not entry.healLastTime then
-							entry.healLastTime = now
-							entry.healLastHealth = curHealth
-							entry.healStreak = 0
-						elseif now - entry.healLastTime >= 1 then
-							local delta = curHealth - entry.healLastHealth
-							entry.healLastTime = now
-							entry.healLastHealth = curHealth
-							if math.abs(delta - 3) <= 0.5 then
-								entry.healStreak = entry.healStreak + 1
-							else
-								entry.healStreak = 0
-							end
-							entry.healFlagged = entry.healStreak >= 3
-						end
-
-						local targetColor = entry.healFlagged and Color3.fromRGB(255, 60, 60) or Color3.fromRGB(0, 255, 120)
-						if entry.hpText.TextColor3 ~= targetColor then
-							entry.hpText.TextColor3 = targetColor
-						end
-
-						if not entry.hpText.Visible then
-							entry.hpText.Visible = true
-						end
-					else
-						if entry.hpText.Visible then
-							entry.hpText.Visible = false
-						end
-					end
 				end
 			else
 				if entry and entry.billboard and entry.billboard.Enabled then entry.billboard.Enabled = false end
-				if entry and entry.highlight and entry.highlight.Enabled then entry.highlight.Enabled = false end
 				if entry and entry.box and entry.box.Visible then entry.box.Visible = false end
 			end
 		end
 	end
-
-	-- Keep only the nearest few outlines live. This is the fix for lag when a crowd
-	-- is on screen: instead of one Highlight per player in range (each an extra
-	-- whole-model draw pass), the closest N keep theirs and the rest are switched
-	-- off. Nearest-first, so whoever is most relevant to you keeps the outline.
-	local cap = TSG_LowGraphics() and 4 or 8
-	if #espHLCandidates > 1 then
-		table.sort(espHLCandidates, function(a, b)
-			return a._espDist < b._espDist
-		end)
-	end
-	for i, entry in ipairs(espHLCandidates) do
-		if i <= cap then
-			if not entry.highlight then
-				local hl = Instance.new("Highlight")
-				hl.FillTransparency = 1
-				hl.OutlineTransparency = 0
-				-- Boost Performance makes the outline depth-respecting so the engine
-				-- can occlusion-cull it. Always-on-top outlines are one of the most
-				-- expensive things to draw, especially on a phone GPU.
-				hl.DepthMode = TSG_LowGraphics() and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
-				hl.OutlineColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
-				hl.Adornee = entry.character
-				hl.Parent = entry.character
-				entry.highlight = hl
-			else
-				local wantColor = (Options and Options.OutlineESPColor and Options.OutlineESPColor.Value) or Color3.fromRGB(255, 255, 255)
-				if entry.highlight.OutlineColor ~= wantColor then
-					entry.highlight.OutlineColor = wantColor
-				end
-				entry.highlight.Enabled = true
-			end
-		elseif entry.highlight and entry.highlight.Enabled then
-			entry.highlight.Enabled = false
-		end
-	end
-	table.clear(espHLCandidates)
 end
 
 Toggles.PlayerESP:OnChanged(function()
@@ -16887,12 +16695,14 @@ do
 end
 
 -- ==========================================
--- Boss ESP (highlight + health bar on the live boss bodies)
+-- Boss Name Tag (lightweight replacement for the old Boss ESP)
 -- Bosses are clones of ReplicatedStorage.game.AIModels and they only ever live
 -- as direct children of workspace.AI_Server / workspace.AI_Client, so we hook
--- those two folders instead of rescanning the entire game. Attaching and
--- detaching is event driven, and the only recurring work is a throttled 5 Hz
--- pass that bails out immediately whenever no boss is tracked.
+-- those two folders instead of rescanning the entire game. This is the cheap
+-- option: one small always-on-top text tag and nothing else. No Highlight (each
+-- Highlight is an extra whole-model draw pass) and no health bar. Range culling
+-- is handled by the billboard's own MaxDistance, so the only recurring work is a
+-- tiny 4 Hz check for bosses that died without being removed.
 do
 	local BOSS_MODELS = {
 		"Arena Kraken Eye",
@@ -16904,9 +16714,8 @@ do
 		"The Great Spider",
 	}
 
-	local bossESPs = {}
-	local BOSS_HL_NAME = "URIEL_BossESP_Highlight"
-	local BOSS_BB_NAME = "URIEL_BossESP_Billboard"
+	local bossTags = {}
+	local BOSS_BB_NAME = "URIEL_BossTag"
 	local BOSS_MAX_DISTANCE = 500
 	local bossLastRefresh = 0
 	local bossLastUpdate = 0
@@ -16922,13 +16731,6 @@ do
 		return nil
 	end
 
-	local function bossHumanoid(inst)
-		if inst and inst:IsA("Model") then
-			return inst:FindFirstChildOfClass("Humanoid")
-		end
-		return nil
-	end
-
 	local function bossPart(inst)
 		if not inst then return nil end
 		if inst:IsA("BasePart") then return inst end
@@ -16937,117 +16739,49 @@ do
 			or inst:FindFirstChildWhichIsA("BasePart")
 	end
 
-	-- Lightweight BillboardGui health bar, same style as the player ESP.
-	local function createBossHealthBar(part)
-		local billboard = Instance.new("BillboardGui")
-		billboard.Name = BOSS_BB_NAME
-		billboard.Size = UDim2.fromOffset(100, 24)
-		billboard.StudsOffset = Vector3.new(0, 3.2, 0)
-		billboard.AlwaysOnTop = true
-		billboard.MaxDistance = BOSS_MAX_DISTANCE
-		billboard.Adornee = part
-		billboard.Parent = getESPFolder()
-
-		local hpText = Instance.new("TextLabel")
-		hpText.Name = "HPText"
-		hpText.Size = UDim2.new(1, 0, 0, 12)
-		hpText.Position = UDim2.new(0, 0, 0, 0)
-		hpText.BackgroundTransparency = 1
-		hpText.TextColor3 = Color3.fromRGB(255, 255, 255)
-		hpText.TextStrokeTransparency = 0.3
-		hpText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-		hpText.Font = Enum.Font.GothamBold
-		hpText.TextSize = 11
-		hpText.Text = ""
-		hpText.Parent = billboard
-
-		local healthBg = Instance.new("Frame")
-		healthBg.Name = "HealthBg"
-		healthBg.Size = UDim2.new(1, 0, 0, 5)
-		healthBg.Position = UDim2.new(0, 0, 0, 14)
-		healthBg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-		healthBg.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		healthBg.BorderSizePixel = 1
-		healthBg.Parent = billboard
-
-		local healthFill = Instance.new("Frame")
-		healthFill.Name = "HealthFill"
-		healthFill.Size = UDim2.new(1, 0, 1, 0)
-		healthFill.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
-		healthFill.BorderSizePixel = 0
-		healthFill.Parent = healthBg
-
-		return billboard, healthFill, hpText
-	end
-
-	-- Redraw the bar only when the health value actually changed.
-	local function updateBossBar(entry)
-		local hum = entry.hum
-		if not (hum and hum.Parent) then return end
-		local curHealth = hum.Health
-		if entry.lastHealth == curHealth then return end
-		entry.lastHealth = curHealth
-		local maxH = hum.MaxHealth > 0 and hum.MaxHealth or 100
-		local pct = math.clamp(curHealth / maxH, 0, 1)
-		entry.healthFill.Size = UDim2.new(pct, 0, 1, 0)
-		entry.healthFill.BackgroundColor3 = Color3.fromHSV(pct * 0.33, 1, 1)
-		entry.hpText.Text = tostring(math.floor(curHealth)) .. " HP"
-	end
-
 	local function detachBoss(inst)
-		local entry = bossESPs[inst]
+		local entry = bossTags[inst]
 		if not entry then return end
-		bossESPs[inst] = nil
-		if entry.highlight then
-			pcall(function() entry.highlight:Destroy() end)
-		end
+		bossTags[inst] = nil
 		if entry.billboard then
 			pcall(function() entry.billboard:Destroy() end)
 		end
 	end
 
-	local function clearBossESPs()
-		for inst in pairs(bossESPs) do
+	local function clearBossTags()
+		for inst in pairs(bossTags) do
 			detachBoss(inst)
 		end
 	end
 
 	local function attachBoss(inst)
-		if bossESPs[inst] or not inst or not inst.Parent then return end
+		if bossTags[inst] or not inst or not inst.Parent then return end
 		if not isBossName(inst.Name) then return end
 
-		local hl = Instance.new("Highlight")
-		hl.Name = BOSS_HL_NAME
-		hl.FillColor = Color3.fromRGB(255, 60, 60)
-		hl.FillTransparency = 0.6
-		hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-		hl.OutlineTransparency = 0
-		-- Occluded instead of AlwaysOnTop: skips the through-wall render pass,
-		-- which is the expensive part on mobile.
-		hl.DepthMode = Enum.HighlightDepthMode.Occluded
-		hl.Adornee = inst
-		hl.Parent = getESPFolder()
-
-		local entry = {
-			highlight = hl,
-			lastHealth = -1,
-		}
-
-		-- Bosses that are proper models carry a Humanoid, so they get a health
-		-- bar too; plain part bosses only get the highlight.
-		local hum = bossHumanoid(inst)
 		local part = bossPart(inst)
-		if hum and part then
-			local billboard, healthFill, hpText = createBossHealthBar(part)
-			entry.billboard = billboard
-			entry.healthFill = healthFill
-			entry.hpText = hpText
-			entry.hum = hum
-			entry.part = part
-			updateBossBar(entry)
-		end
+		if not part then return end
 
-		bossESPs[inst] = entry
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = BOSS_BB_NAME
+		billboard.Size = UDim2.fromOffset(120, 16)
+		billboard.StudsOffset = Vector3.new(0, 3, 0)
+		billboard.AlwaysOnTop = true
+		billboard.MaxDistance = BOSS_MAX_DISTANCE
+		billboard.Adornee = part
+		billboard.Parent = getESPFolder()
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = Color3.fromRGB(255, 70, 70)
+		label.TextStrokeTransparency = 0.2
+		label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 13
+		label.Text = "BOSS: " .. inst.Name
+		label.Parent = billboard
+
+		bossTags[inst] = { billboard = billboard, part = part }
 	end
 
 	local function onBossChildAdded(child)
@@ -17079,7 +16813,7 @@ do
 		end
 	end
 
-	local function updateBossESP()
+	local function updateBossTags()
 		local now = tick()
 		if now - bossLastRefresh >= 1 then
 			bossLastRefresh = now
@@ -17088,38 +16822,27 @@ do
 
 		-- Nothing tracked: one lookup and out. This is the usual case, so the
 		-- per-frame cost while enabled but boss-free is effectively nil.
-		if not next(bossESPs) then return end
+		if not next(bossTags) then return end
 
-		-- Throttle the visual updates to 5 Hz instead of every frame.
-		if now - bossLastUpdate < 0.2 then return end
+		-- Only look for dead / despawned bosses at 4 Hz.
+		if now - bossLastUpdate < 0.25 then return end
 		bossLastUpdate = now
 
-		local root = getRootPart()
-		local myPos = root and root.Position
-
-		for inst, entry in pairs(bossESPs) do
-			local hum = entry.hum
-			if (not inst.Parent) or (hum and hum.Health <= 0) then
+		for inst, entry in pairs(bossTags) do
+			if not inst.Parent then
 				detachBoss(inst)
 			else
 				local part = entry.part
 				if not (part and part.Parent) then
 					part = bossPart(inst)
 					entry.part = part
-					if entry.billboard then entry.billboard.Adornee = part or inst end
+					if entry.billboard and part then entry.billboard.Adornee = part end
 				end
-
-				-- Only show the boss while it is within range.
-				local inRange = true
-				if myPos and part then
-					inRange = (part.Position - myPos).Magnitude <= BOSS_MAX_DISTANCE
-				end
-
-				entry.highlight.Enabled = inRange
-
-				if entry.billboard then
-					entry.billboard.Enabled = inRange
-					if inRange then updateBossBar(entry) end
+				-- Bosses that are proper models carry a Humanoid; when it dies the
+				-- model is not always removed, so drop the tag here.
+				local hum = inst:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health <= 0 then
+					detachBoss(inst)
 				end
 			end
 		end
@@ -17131,7 +16854,7 @@ do
 		disconnect("BossESP_Added_AI_Client")
 		disconnect("BossESP_Removed_AI_Server")
 		disconnect("BossESP_Removed_AI_Client")
-		clearBossESPs()
+		clearBossTags()
 		bossLastRefresh = 0
 		bossLastUpdate = 0
 
@@ -17140,19 +16863,9 @@ do
 		end
 
 		refreshBossHooks()
-		track("BossESP_Loop", RunService.Heartbeat:Connect(updateBossESP))
+		track("BossESP_Loop", RunService.Heartbeat:Connect(updateBossTags))
 	end)
 end
-
-Toggles.OutlineESP:OnChanged(function()
-	local enabled = Toggles.OutlineESP.Value
-	for _, entry in pairs(espObjects) do
-		if entry.highlight then
-			entry.highlight.OutlineTransparency = enabled and 0 or 1
-			entry.highlight.Enabled = enabled
-		end
-	end
-end)
 
 Toggles.BoxESP:OnChanged(function()
 	if not Toggles.BoxESP.Value then
@@ -17176,38 +16889,11 @@ Options.BoxESPColor:OnChanged(function()
 	end
 end)
 
-Toggles.ShowHealthText:OnChanged(function()
-	local enabled = Toggles.ShowHealthText.Value
-	for _, entry in pairs(espObjects) do
-		if entry.hpText then
-			entry.hpText.Visible = enabled
-		end
-	end
-end)
-
-Toggles.PlayerHealthBar:OnChanged(function()
-	local enabled = Toggles.PlayerHealthBar.Value
-	for _, entry in pairs(espObjects) do
-		if entry.healthBg then
-			entry.healthBg.Visible = enabled
-		end
-	end
-end)
-
 Toggles.ShowDistance:OnChanged(function()
 	local enabled = Toggles.ShowDistance.Value
 	for _, entry in pairs(espObjects) do
 		if entry.distLabel then
 			entry.distLabel.Visible = enabled
-		end
-	end
-end)
-
-Options.OutlineESPColor:OnChanged(function()
-	local color = Options.OutlineESPColor.Value
-	for _, entry in pairs(espObjects) do
-		if entry.highlight then
-			entry.highlight.OutlineColor = color
 		end
 	end
 end)
@@ -17348,7 +17034,9 @@ function TSG_MakeSandPart(size)
 	fx.EmissionDirection = Enum.NormalId.Right
 	fx.Acceleration = Vector3.new(25, -2, 0)
 	fx.Lifetime = NumberRange.new(1.5, 2.5)
-	fx.Rate = 110
+	-- Kept low on purpose: this is cloned into every grid cell, so the total
+	-- particle count is this times the cell count.
+	fx.Rate = 45
 	fx.Parent = part
 	return part
 end
@@ -17373,8 +17061,9 @@ function TSG_BuildWeatherGrid(config)
 	WeatherOverrideFolder = folder
 
 	local cells = {}
-	-- 7x7 cells normally, 5x5 in Boost Performance: fewer particle emitters to render.
-	local radius = TSG_LowGraphics() and 2 or 3
+	-- 5x5 cells normally, 3x3 in Boost Performance: the grid size is the single
+	-- biggest cost here because every cell carries its own particle emitters.
+	local radius = TSG_LowGraphics() and 1 or 2
 	local size = Vector3.new(config.Cell, config.Height, config.Cell)
 	for offsetX = -radius, radius do
 		for offsetZ = -radius, radius do
@@ -17390,6 +17079,11 @@ function TSG_BuildWeatherGrid(config)
 			for _, fx in ipairs(cell:GetDescendants()) do
 				if fx:IsA("ParticleEmitter") then
 					fx.Enabled = true
+					-- The game's own emitters can be very dense; capped because the
+					-- count is multiplied by the number of cells in the grid.
+					if fx.Rate > 60 then
+						fx.Rate = 60
+					end
 				end
 			end
 			cell.Parent = folder
@@ -17404,9 +17098,10 @@ function TSG_BuildWeatherGrid(config)
 		local camera = workspace.CurrentCamera
 		if not camera then return end
 		local base = camera.CFrame.Position
-		-- Only rewrite the cells when the camera actually moved. Standing still
-		-- (common on mobile) then costs nothing instead of ~49 CFrame writes a frame.
-		if lastCellPos and (base - lastCellPos).Magnitude < 0.25 then return end
+		-- Only rewrite the cells when the camera actually moved a meaningful
+		-- amount. Standing still (common on mobile) costs nothing, and small
+		-- movements do not re-write every cell.
+		if lastCellPos and (base - lastCellPos).Magnitude < 0.5 then return end
 		lastCellPos = base
 		for _, cell in ipairs(cells) do
 			cell.Part.CFrame = CFrame.new(base.X + cell.X, base.Y + config.Offset, base.Z + cell.Z)
@@ -17422,6 +17117,12 @@ function TSG_StartWeather(kind)
 	local config = TSG_WEATHER_TYPES[kind]
 	if not config then
 		return false
+	end
+
+	-- Boost Performance: skip the game's own module. It spawns a dense effect with
+	-- no way to throttle it, so the lighter grid below is used instead.
+	if TSG_LowGraphics() then
+		return TSG_BuildWeatherGrid(config)
 	end
 
 	-- Preferred: run the game's own module so the effect is exact (sound loop,
