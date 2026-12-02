@@ -14860,7 +14860,7 @@ end
 -- limit.
 TSG_NL_KEYS = {
 	"NL_Materials", "NL_Billboard",
-	"NL_Atmosphere", "NL_Touch", "NL_Animations",
+	"NL_Atmosphere", "NL_Animations",
 	"NL_Throttle", "NL_GC", "NL_Streaming",
 }
 
@@ -15242,8 +15242,8 @@ TSG_AntiLagGroup:AddDropdown("NL_Profile", {
 		local profiles = {
 			Off = {},
 			Balanced = { "NL_Materials", "NL_Billboard" },
-			FPS = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch" },
-			Max = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
+			FPS = { "NL_Materials", "NL_Billboard", "NL_Atmosphere" },
+			Max = { "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming" },
 		}
 		TSG_NLSetMany(TSG_NL_KEYS, false)
 		TSG_NLSetMany(profiles[value] or {}, true)
@@ -15267,14 +15267,6 @@ TSG_AntiLagGroup:AddCheckbox("UncapFPS", {
 		pcall(function()
 			setfflag("TaskSchedulerTargetFps", tostring(cap))
 		end)
-	end,
-})
-
-TSG_AntiLagGroup:AddCheckbox("NL_Throttle", {
-	Text = "Throttle Updates",
-	Default = false,
-	Callback = function(state)
-		TSG_NLThrottle = state == true
 	end,
 })
 
@@ -15902,14 +15894,6 @@ TSG_NLSimple("NL_Billboard", function(inst)
 	return not (model and Players:GetPlayerFromCharacter(model))
 end, "Enabled", false, "Hide Billboard Clutter")
 
--- ---- Physics ----
-TSG_NLSimple("NL_Touch", function(inst)
-	if not inst:IsA("BasePart") then return false end
-	local char = LocalPlayer.Character
-	if char and inst:IsDescendantOf(char) then return false end
-	return true
-end, "CanTouch", false, "Disable Touch Events")
-
 -- ---- Audio ----
 -- Disable Sounds now lives in the Player SETTINGS tab as the "Sound Volume" slider.
 
@@ -16012,6 +15996,15 @@ do
 	})
 end
 
+-- ---- Throttle (restored to its original spot in NO LAG CONFIG) ----
+TSG_NoLagBox:AddCheckbox("NL_Throttle", {
+	Text = "Throttle Updates",
+	Default = false,
+	Callback = function(state)
+		TSG_NLThrottle = state == true
+	end,
+})
+
 -- ---- Garbage-collector hint ----
 do
 	local conn = nil
@@ -16043,7 +16036,7 @@ TSG_NoLagBox:AddCheckbox("NL_Aggressive", {
 	Default = false,
 	Callback = function(state)
 		if state and TSG_NLSetMany then
-			TSG_NLSetMany({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_GC" }, true)
+			TSG_NLSetMany({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_GC" }, true)
 		end
 	end,
 })
@@ -16165,47 +16158,6 @@ end)
 
 local VisualEnv = Tabs.Visuals:AddLeftGroupbox("ENVIRONMENT", "sun")
 
-VisualEnv:AddCheckbox("FullBright", {
-	Text = "Full Bright",
-	Default = false,
-	Callback = function(state)
-		pcall(function()
-			local lighting = game:GetService("Lighting")
-			if state then
-				lighting.Brightness = (Options.FullBrightValue and Options.FullBrightValue.Value) or 1.5
-				lighting.GlobalShadows = false
-				lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
-				lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
-			else
-				lighting.Brightness = 1
-				lighting.GlobalShadows = true
-				lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
-				lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
-			end
-		end)
-	end,
-})
-
-VisualEnv:AddSlider("FullBrightValue", {
-	Text = "Brightness",
-	Default = 1.5,
-	Min = 0,
-	Max = 3,
-	Rounding = 1,
-	Compact = true,
-})
-
--- Live-apply the brightness slider while Full Bright is on.
-if Options.FullBrightValue then
-	Options.FullBrightValue:OnChanged(function()
-		if Toggles.FullBright and Toggles.FullBright.Value then
-			pcall(function()
-				game:GetService("Lighting").Brightness = Options.FullBrightValue.Value
-			end)
-		end
-	end)
-end
-
 VisualEnv:AddSlider("ControlTheHours", {
 	Text = "Control The Hours",
 	Default = 12,
@@ -16218,6 +16170,27 @@ VisualEnv:AddSlider("ControlTheHours", {
 VisualEnv:AddCheckbox("ClearWeather", {
 	Text = "Clear Weather",
 	Default = false,
+})
+
+VisualEnv:AddCheckbox("FullBright", {
+	Text = "Full Bright",
+	Default = false,
+	Callback = function(state)
+		pcall(function()
+			local lighting = game:GetService("Lighting")
+			if state then
+				lighting.Brightness = 1.5
+				lighting.GlobalShadows = false
+				lighting.Ambient = Color3.new(0.7, 0.7, 0.7)
+				lighting.OutdoorAmbient = Color3.new(0.8, 0.8, 0.8)
+			else
+				lighting.Brightness = 1
+				lighting.GlobalShadows = true
+				lighting.Ambient = Color3.new(0.4, 0.4, 0.4)
+				lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
+			end
+		end)
+	end,
 })
 
 VisualEnv:AddDropdown("SelectTime", {
@@ -18937,7 +18910,7 @@ Library:OnUnload(function()
 	if Options.NL_Sounds then
 		Options.NL_Sounds:SetValue(1)
 	end
-	for _, _nlKey in ipairs({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Touch", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
+	for _, _nlKey in ipairs({ "NL_Materials", "NL_Billboard", "NL_Atmosphere", "NL_Animations", "NL_Throttle", "NL_GC", "NL_Streaming", "NL_Aggressive" }) do
 		local _nlToggle = Toggles[_nlKey]
 		if _nlToggle and _nlToggle.Value then
 			_nlToggle:SetValue(false)
