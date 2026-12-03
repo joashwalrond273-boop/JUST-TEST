@@ -14522,74 +14522,137 @@ local VisualFPS = Tabs.Visuals:AddRightGroupbox("FPS BOOSTER", "zap")
 TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("CULLING", "wind")
 
 -- ==========================================
--- FPS BOOST (fast-flag-free master toggle)
+-- MATERIAL / TEXTURE DOWNGRADE (fast-flag-free)
 -- ==========================================
--- The community FFlag presets raise FPS by switching off post-processing, world
--- and player shadows, textures, grass, particles/fire, fog and clouds and by
--- dropping the render quality preset. We deliberately do NOT set any fast flags
--- here; this one checkbox reproduces the same wins through the normal Roblox API
--- by switching on every performance toggle the menu already has, and restores
--- them when turned back off. The pure scheduler flags from that preset (thread
--- counts, GPU sync, input delay) cannot be changed from a script, so they are
--- not represented.
+-- The community preset's texture/material flags do two things, both reproduced
+-- here through the normal Roblox API - no fast flag is ever set:
+--
+--   * FStringPartTexturePackTable2022 / ...Pre2022 and FStringTerrainMaterialTable*
+--     repoint every built-in material texture at "rbxassetid://0", so Grass,
+--     Wood, Fabric, Metal, terrain... render flat/untextured. Emulated by
+--     dropping every BasePart to untextured Plastic with no reflectance and
+--     deleting its SurfaceAppearance / Texture / Decal, and by switching terrain
+--     decoration off.
+--   * DFIntTextureQualityOverride / DFIntTextureQualityLevel /
+--     FFlagGraphicsTextureQuality / DebugTextureManagerSkipMips force the lowest
+--     texture quality and mesh LOD (QualityLevel.Level01 /
+--     MeshPartDetailLevel.Level00).
+--
+-- Self-contained on purpose: it does not drive any existing menu toggle. The
+-- material swap destroys SurfaceAppearance / Texture / Decal and cannot be
+-- undone, so turning the checkbox back off only restores the quality / LOD.
 -- Globals on purpose: the main chunk is at Luau's 200-local register limit.
-TSG_FPSBoostReady = false
-TSG_FPSBoostApplied = false
+TSG_MatTexReady = false
+TSG_MatTexQuality = nil
+TSG_MatTexMesh = nil
+TSG_MatTexDecoration = nil
 
--- Existing toggles this master switches on together.
-TSG_FPSBoostTargets = {
-	"LowTextures",
-	"NoGrass",
-	"NoWaterBlur",
-	"RemoveEmitters",
-	"RemoveParticles",
-	"DisableEffects",
-	"DisableShadows",
-	"DisableRenderFog",
-	"LowQualityLevel",
-	"LowGraphics",
-	"NL_Atmosphere",
+TSG_MatTexClasses = {
+	MeshPart = true,
+	Part = true,
+	WedgePart = true,
+	CornerWedgePart = true,
+	TrussPart = true,
 }
+TSG_MatTexStrip = { SurfaceAppearance = true, Texture = true, Decal = true }
 
-function TSG_FPSBoostApply(state)
-	for _, name in ipairs(TSG_FPSBoostTargets) do
-		local toggle = Toggles[name]
-		if toggle and toggle.SetValue then
-			pcall(function() toggle:SetValue(state) end)
+function TSG_MatTexSimplify(v)
+	if not v or not v.Parent then return end
+	local c = v.ClassName
+	if TSG_MatTexClasses[c] then
+		if v.Material ~= Enum.Material.Plastic then
+			pcall(function()
+				v.Material = Enum.Material.Plastic
+				v.Reflectance = 0
+			end)
 		end
+	elseif TSG_MatTexStrip[c] then
+		pcall(v.Destroy, v)
 	end
+end
 
-	-- Framerate cap, via the executor's setfpscap only (no fast flags involved).
+function TSG_MatTexApply(state)
+	TSG_InstUnregister("MatTex")
+
+	-- Texture quality / mesh LOD (DFIntTextureQualityOverride, ...).
 	pcall(function()
-		local cap = state and 240 or 60
-		if typeof(setfpscap) == "function" then
-			setfpscap(cap)
-		elseif typeof(set_fps_cap) == "function" then
-			set_fps_cap(cap)
-		elseif typeof(setfps) == "function" then
-			setfps(cap)
+		if state then
+			if TSG_MatTexQuality == nil then
+				TSG_MatTexQuality = settings().Rendering.QualityLevel
+			end
+			if TSG_MatTexMesh == nil then
+				TSG_MatTexMesh = settings().Rendering.MeshPartDetailLevel
+			end
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level00
+		else
+			settings().Rendering.QualityLevel = TSG_MatTexQuality or Enum.QualityLevel.Automatic
+			settings().Rendering.MeshPartDetailLevel = TSG_MatTexMesh or Enum.MeshPartDetailLevel.Automatic
+			TSG_MatTexQuality = nil
+			TSG_MatTexMesh = nil
 		end
+	end)
+
+	-- Terrain material table blanking -> terrain decoration off.
+	pcall(function()
+		local terrain = workspace:FindFirstChildOfClass("Terrain")
+		if terrain and sethiddenproperty then
+			if state then
+				if TSG_MatTexDecoration == nil then
+					local ok, val = pcall(function() return terrain.Decoration end)
+					TSG_MatTexDecoration = ok and val or true
+				end
+				sethiddenproperty(terrain, "Decoration", false)
+			elseif TSG_MatTexDecoration ~= nil then
+				sethiddenproperty(terrain, "Decoration", TSG_MatTexDecoration)
+				TSG_MatTexDecoration = nil
+			end
+		end
+	end)
+
+	if not state then return end
+
+	-- Blank every built-in material texture part by part, yielding periodically
+	-- so large maps don't hitch the frame.
+	task.spawn(function()
+		local stack = { workspace }
+		local processed = 0
+		while #stack > 0 do
+			if not (Toggles.MatTexMaster and Toggles.MatTexMaster.Value) then break end
+			local node = table.remove(stack)
+			for _, child in ipairs(node:GetChildren()) do
+				TSG_MatTexSimplify(child)
+				stack[#stack + 1] = child
+			end
+			processed = processed + 1
+			if processed % 300 == 0 then
+				task.wait()
+			end
+		end
+	end)
+
+	-- Streamed parts that appear later, via the shared batched watcher.
+	TSG_InstRegister("MatTex", function(v)
+		if not (Toggles.MatTexMaster and Toggles.MatTexMaster.Value) then return end
+		TSG_MatTexSimplify(v)
 	end)
 end
 
-FPSBoostMaster = VisualFPS:AddCheckbox("FPSBoostMaster", {
-	Text = "FPS Boost",
+MatTexMaster = VisualFPS:AddCheckbox("MatTexMaster", {
+	Text = "Flat Materials / Low Textures",
 	Default = false,
 	Callback = function(state)
-		-- Obsidian fires the callback once on creation (default value); ignore
-		-- that first call so we don't touch the toggles before the script is up.
-		if not TSG_FPSBoostReady then return end
-		if state == TSG_FPSBoostApplied then return end
-		TSG_FPSBoostApplied = state
-		TSG_FPSBoostApply(state)
+		-- Obsidian fires the callback once on creation; ignore that first call.
+		if not TSG_MatTexReady then return end
+		TSG_MatTexApply(state)
 		Library:Notify({
-			Title = "FPS Boost",
-			Description = state and "Applied all performance tweaks" or "Restored performance tweaks",
+			Title = "Materials / Textures",
+			Description = state and "Blanked material textures and dropped texture quality" or "Restored texture quality",
 			Time = 2,
 		})
 	end,
 })
-TSG_FPSBoostReady = true
+TSG_MatTexReady = true
 
 -- ==========================================
 -- Flips CastShadow on every part of one character. The old code opened a fresh
