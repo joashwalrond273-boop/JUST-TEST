@@ -7788,22 +7788,6 @@ SilentAimHK.Config:AddDropdown("SAHKAimMethods", {
 	Multi = true,
 })
 
-SilentAimHK.Config:AddButton({
-	Text = "Scan Remotes",
-	Func = function()
-		local list = SilentAimHK.scanRemotes()
-		if #list == 0 then
-			Library:Notify({ Title = "Silent Aim", Description = "No matching remotes found.", Time = 3 })
-		else
-			local shown = table.concat(list, ", ")
-			if #shown > 220 then
-				shown = string.sub(shown, 1, 220) .. "..."
-			end
-			Library:Notify({ Title = "Silent Aim", Description = tostring(#list) .. " remote(s): " .. shown, Time = 5 })
-		end
-	end,
-})
-
 -- REACH is a tabbox: the REACH tab holds the core controls, the CONFIG tab
 -- next to it holds the preset / targeting options. The tabbox / config handles
 -- are globals on purpose: the main chunk is already at Luau's 200-local limit.
@@ -10835,38 +10819,6 @@ function SilentAimHK.syncMouseHook()
 	else
 		SilentAimHK.removeMouseHook()
 	end
-end
-
--- Remote scanner behind the "Scan Remotes" button.
-function SilentAimHK.scanRemotes()
-	local names = SilentAimHK.getRemoteNames()
-	local found = {}
-	local function search(parent)
-		if not parent then return end
-		for _, child in ipairs(parent:GetChildren()) do
-			if child:IsA("RemoteEvent") or child:IsA("RemoteFunction") or child:IsA("UnreliableRemoteEvent") then
-				local lower = string.lower(child.Name)
-				for _, pattern in ipairs(names) do
-					if string.find(lower, pattern, 1, true) then
-						found[child.Name] = true
-						break
-					end
-				end
-			end
-			if child:IsA("Folder") or child:IsA("Model") then
-				search(child)
-			end
-		end
-	end
-	search(ReplicatedStorage)
-	search(workspace)
-	local list = {}
-	for name in pairs(found) do
-		table.insert(list, name)
-	end
-	table.sort(list)
-	SilentAimHK.DetectedRemotes = list
-	return list
 end
 
 -- The wrapper is registered with the shared dispatcher from SilentAimHK.sync()
