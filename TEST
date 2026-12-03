@@ -14631,10 +14631,14 @@ function TSG_MatTexApply(state)
 		end
 	end)
 
-	-- Streamed parts that appear later, via the shared batched watcher.
+	-- Streamed parts that appear later, via the shared batched watcher. A cheap
+	-- class pre-check first, so only relevant instances reach the simplifier.
 	TSG_InstRegister("MatTex", function(v)
 		if not (Toggles.MatTexMaster and Toggles.MatTexMaster.Value) then return end
-		TSG_MatTexSimplify(v)
+		local c = v.ClassName
+		if TSG_MatTexClasses[c] or TSG_MatTexStrip[c] then
+			TSG_MatTexSimplify(v)
+		end
 	end)
 end
 
@@ -14676,64 +14680,9 @@ local function setPlayerShadows(castShadow)
 	end
 end
 
-do
-	local PBR_TYPES = { SurfaceAppearance = true, Texture = true, Decal = true }
-
-	local function simplifyObject(v)
-		if not v or not v.Parent then return end
-		local c = v.ClassName
-		if c == "MeshPart" or c == "Part" or c == "WedgePart" or c == "CornerWedgePart" or c == "TrussPart" then
-			if v.Material ~= Enum.Material.Plastic then
-				pcall(function()
-					v.Material = Enum.Material.Plastic
-					v.Reflectance = 0
-				end)
-			end
-		elseif PBR_TYPES[c] then
-			pcall(v.Destroy, v)
-		end
-	end
-
-	VisualFPS:AddCheckbox("LowTextures", {
-		Text = "Low / Disable Textures",
-		Default = false,
-		Callback = function(state)
-			TSG_InstUnregister("LowTextures")
-			if state then
-				-- Walk the tree a node at a time instead of calling
-				-- workspace:GetDescendants(), which built one huge array up front
-				-- and hitched the frame on large maps. Yielding every few hundred
-				-- nodes keeps memory flat and the frame smooth.
-				task.spawn(function()
-					local stack = { workspace }
-					local processed = 0
-					while #stack > 0 do
-						if not (Toggles.LowTextures and Toggles.LowTextures.Value) then break end
-						local node = table.remove(stack)
-						for _, child in ipairs(node:GetChildren()) do
-							simplifyObject(child)
-							stack[#stack + 1] = child
-						end
-						processed = processed + 1
-						if processed % 300 == 0 then
-							task.wait()
-						end
-					end
-				end)
-
-				-- Fast direct check, routed through the shared batched watcher so a
-				-- build preview isn't processed on the placement frame.
-				TSG_InstRegister("LowTextures", function(v)
-					if not (Toggles.LowTextures and Toggles.LowTextures.Value) then return end
-					local c = v.ClassName
-					if PBR_TYPES[c] or c == "MeshPart" or c == "Part" or c == "WedgePart" or c == "CornerWedgePart" or c == "TrussPart" then
-						simplifyObject(v)
-					end
-				end)
-			end
-		end,
-	})
-end
+-- "Low / Disable Textures" was merged into the "Flat Materials / Low Textures"
+-- checkbox above: both blanked the built-in material textures the same way, so
+-- the flat-material checkbox now carries the whole behaviour on its own.
 
 -- ==========================================
 -- LIGHTING AUTHORITY (post FX + world shadows)
@@ -15527,6 +15476,83 @@ end
 -- Disable Sounds now lives in the Player SETTINGS tab as the "Sound Volume" slider.
 
 -- ---- Atmosphere / Clouds ----
+-- Disabling the atmosphere also forces the skybox to a flat grey. This
+-- reproduces the preset's FFlagDebugSkyGray flag *in-game* - no fast flag is
+-- set: the Sky object's six faces are cleared and its celestial bodies / stars
+-- switched off, and the sky-tinting Lighting colours are pushed to grey, so the
+-- whole background reads as one solid grey. The originals are saved and
+-- restored when the checkbox is switched back off.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_GreySkySaved = nil
+TSG_GreySkyLight = nil
+TSG_GreySkyCreated = false
+
+function TSG_GreySkyOn(lighting)
+	local faces = { "SkyboxBk", "SkyboxDn", "SkyboxFt", "SkyboxLf", "SkyboxRt", "SkyboxUp" }
+	local grey = Color3.fromRGB(128, 128, 128)
+
+	local sky = lighting:FindFirstChildOfClass("Sky")
+	if not sky then
+		sky = Instance.new("Sky")
+		sky.Name = "TSG_GreySky"
+		sky.Parent = lighting
+		TSG_GreySkyCreated = true
+	end
+
+	local savedFaces = {}
+	for _, face in ipairs(faces) do
+		savedFaces[face] = sky[face]
+		sky[face] = ""
+	end
+	TSG_GreySkySaved = {
+		sky = sky,
+		faces = savedFaces,
+		bodies = sky.CelestialBodiesShown,
+		stars = sky.StarCount,
+	}
+	sky.CelestialBodiesShown = false
+	sky.StarCount = 0
+
+	TSG_GreySkyLight = {
+		Ambient = lighting.Ambient,
+		OutdoorAmbient = lighting.OutdoorAmbient,
+		Top = lighting.ColorShift_Top,
+		Bottom = lighting.ColorShift_Bottom,
+	}
+	lighting.Ambient = grey
+	lighting.OutdoorAmbient = grey
+	lighting.ColorShift_Top = grey
+	lighting.ColorShift_Bottom = grey
+end
+
+function TSG_GreySkyOff(lighting)
+	local saved = TSG_GreySkySaved
+	if saved and saved.sky and saved.sky.Parent then
+		local sky = saved.sky
+		for face, value in pairs(saved.faces) do
+			sky[face] = value
+		end
+		sky.CelestialBodiesShown = saved.bodies
+		sky.StarCount = saved.stars
+	end
+	TSG_GreySkySaved = nil
+
+	if TSG_GreySkyCreated then
+		local made = lighting:FindFirstChild("TSG_GreySky")
+		if made then made:Destroy() end
+		TSG_GreySkyCreated = false
+	end
+
+	local light = TSG_GreySkyLight
+	if light then
+		lighting.Ambient = light.Ambient
+		lighting.OutdoorAmbient = light.OutdoorAmbient
+		lighting.ColorShift_Top = light.Top
+		lighting.ColorShift_Bottom = light.Bottom
+		TSG_GreySkyLight = nil
+	end
+end
+
 do
 	local savedAtm = nil
 	local savedClouds = nil
@@ -15549,6 +15575,7 @@ do
 						savedClouds = clouds.Enabled
 						clouds.Enabled = false
 					end
+					TSG_GreySkyOn(lighting)
 				else
 					if atm and savedAtm then
 						atm.Density = savedAtm.Density
@@ -15561,6 +15588,7 @@ do
 						clouds.Enabled = savedClouds
 						savedClouds = nil
 					end
+					TSG_GreySkyOff(lighting)
 				end
 			end)
 		end,
@@ -18168,8 +18196,8 @@ Library:OnUnload(function()
 	if Toggles.NoWaterBlur and Toggles.NoWaterBlur.Value then
 		Toggles.NoWaterBlur:SetValue(false)
 	end
-	if Toggles.LowTextures and Toggles.LowTextures.Value then
-		Toggles.LowTextures:SetValue(false)
+	if Toggles.MatTexMaster and Toggles.MatTexMaster.Value then
+		Toggles.MatTexMaster:SetValue(false)
 	end
 
 	pcall(function() TSG_StopWeatherOverride() end)
