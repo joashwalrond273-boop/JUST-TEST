@@ -14522,6 +14522,76 @@ local VisualFPS = Tabs.Visuals:AddRightGroupbox("FPS BOOSTER", "zap")
 TSG_AntiLagGroup = Tabs.Visuals:AddRightGroupbox("CULLING", "wind")
 
 -- ==========================================
+-- FPS BOOST (fast-flag-free master toggle)
+-- ==========================================
+-- The community FFlag presets raise FPS by switching off post-processing, world
+-- and player shadows, textures, grass, particles/fire, fog and clouds and by
+-- dropping the render quality preset. We deliberately do NOT set any fast flags
+-- here; this one checkbox reproduces the same wins through the normal Roblox API
+-- by switching on every performance toggle the menu already has, and restores
+-- them when turned back off. The pure scheduler flags from that preset (thread
+-- counts, GPU sync, input delay) cannot be changed from a script, so they are
+-- not represented.
+-- Globals on purpose: the main chunk is at Luau's 200-local register limit.
+TSG_FPSBoostReady = false
+TSG_FPSBoostApplied = false
+
+-- Existing toggles this master switches on together.
+TSG_FPSBoostTargets = {
+	"LowTextures",
+	"NoGrass",
+	"NoWaterBlur",
+	"RemoveEmitters",
+	"RemoveParticles",
+	"DisableEffects",
+	"DisableShadows",
+	"DisableRenderFog",
+	"LowQualityLevel",
+	"LowGraphics",
+	"NL_Atmosphere",
+}
+
+function TSG_FPSBoostApply(state)
+	for _, name in ipairs(TSG_FPSBoostTargets) do
+		local toggle = Toggles[name]
+		if toggle and toggle.SetValue then
+			pcall(function() toggle:SetValue(state) end)
+		end
+	end
+
+	-- Framerate cap, via the executor's setfpscap only (no fast flags involved).
+	pcall(function()
+		local cap = state and 240 or 60
+		if typeof(setfpscap) == "function" then
+			setfpscap(cap)
+		elseif typeof(set_fps_cap) == "function" then
+			set_fps_cap(cap)
+		elseif typeof(setfps) == "function" then
+			setfps(cap)
+		end
+	end)
+end
+
+FPSBoostMaster = VisualFPS:AddCheckbox("FPSBoostMaster", {
+	Text = "FPS Boost",
+	Default = false,
+	Callback = function(state)
+		-- Obsidian fires the callback once on creation (default value); ignore
+		-- that first call so we don't touch the toggles before the script is up.
+		if not TSG_FPSBoostReady then return end
+		if state == TSG_FPSBoostApplied then return end
+		TSG_FPSBoostApplied = state
+		TSG_FPSBoostApply(state)
+		Library:Notify({
+			Title = "FPS Boost",
+			Description = state and "Applied all performance tweaks" or "Restored performance tweaks",
+			Time = 2,
+		})
+	end,
+})
+TSG_FPSBoostReady = true
+
+-- ==========================================
 -- Flips CastShadow on every part of one character. The old code opened a fresh
 -- pcall (and a closure) for each individual part; one protected call per
 -- character is enough and removes most of the cost of the shadow toggles below.
