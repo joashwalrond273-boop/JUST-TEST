@@ -2802,26 +2802,30 @@ ArmorConfigTab:AddButton({
 	end,
 })
 
-ArmorConfigTab:AddDivider()
+-- The Atlantean controls live in the MOVEMENT tab's "Atlantean Swap" groupbox,
+-- above ADVANCE FLY SCRIPT. The groupbox is built here, before the runtime logic
+-- below, so the toggles / options exist in time for their OnChanged handlers.
+-- Global on purpose: the main chunk is at Luau's 200-local register limit.
+AtlanteanSwapGroup = Tabs.Movement:AddRightGroupbox("Atlantean Swap", "repeat")
 
-ArmorConfigTab:AddCheckbox("AtlanteanAutoSwap", {
+AtlanteanSwapGroup:AddCheckbox("AtlanteanAutoSwap", {
 	Text = "Atlantean Auto Swap",
 	Default = false,
 })
 
-ArmorConfigTab:AddCheckbox("AtlanteanSlotSystem", {
+AtlanteanSwapGroup:AddCheckbox("AtlanteanSlotSystem", {
 	Text = "Slot System",
 	Default = false,
 })
 
-ArmorConfigTab:AddDropdown("AtlanteanSlotSystemSlot", {
+AtlanteanSwapGroup:AddDropdown("AtlanteanSlotSystemSlot", {
 	Text = "Tool Slot",
 	Values = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
 	Default = {"1"},
 	Multi = true,
 })
 
-ArmorConfigTab:AddSlider("AtlanteanEquipSpeed", {
+AtlanteanSwapGroup:AddSlider("AtlanteanEquipSpeed", {
 	Text = "Equip Speed",
 	Default = 20,
 	Min = 1,
@@ -2832,7 +2836,7 @@ ArmorConfigTab:AddSlider("AtlanteanEquipSpeed", {
 
 -- How long you must stay in the water before the Atlantean gear swaps in. Bail
 -- out of the water before this and nothing swaps at all.
-ArmorConfigTab:AddSlider("AtlanteanWaterTime", {
+AtlanteanSwapGroup:AddSlider("AtlanteanWaterTime", {
 	Text = "Seconds In Water",
 	Default = 0.5,
 	Min = 0,
@@ -7725,11 +7729,6 @@ SilentAimHK.Main:AddSlider("SAHKTargetRange", {
 	Compact = true,
 })
 
-SilentAimHK.Config:AddCheckbox("SAHKWallCheck", {
-	Text = "Wall Check",
-	Default = false,
-})
-
 SilentAimHK.Config:AddCheckbox("SAHKWallBang", {
 	Text = "WallBang",
 	Default = false,
@@ -7753,23 +7752,6 @@ SilentAimHK.Config:AddDropdown("SAHKPriorityMode", {
 	Text = "Priority Mode",
 	Values = { "Crosshair", "Distance", "Health" },
 	Default = "Crosshair",
-})
-
--- Projectile Lead: aim ahead of a moving target by the time the shot takes to
--- travel, so ranged/thrown hits land instead of trailing behind. Only useful for
--- travel-time projectiles (arrows, thrown spears, guns); harmless for hitscan.
-SilentAimHK.Config:AddCheckbox("SAHKProjLead", {
-	Text = "Projectile Lead",
-	Default = false,
-})
-
-SilentAimHK.Config:AddSlider("SAHKProjSpeed", {
-	Text = "Projectile Speed",
-	Default = 150,
-	Min = 20,
-	Max = 1000,
-	Rounding = 0,
-	Compact = true,
 })
 
 SilentAimHK.Config:AddSlider("SAHKHitChance", {
@@ -7804,12 +7786,6 @@ SilentAimHK.Config:AddDropdown("SAHKAimMethods", {
 	Values = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" },
 	Default = { "Raycast" },
 	Multi = true,
-})
-
-SilentAimHK.Config:AddInput("SAHKRemoteGestalt", {
-	Text = "Remote Gestalt",
-	Default = "hit, bullet, projectile, hitscan",
-	Placeholder = "hit, bullet, projectile, hitscan",
 })
 
 SilentAimHK.Config:AddButton({
@@ -10330,7 +10306,8 @@ function SilentAimHK.getAimMethods()
 	return result
 end
 
--- Remote names to intercept, parsed out of the "Remote Gestalt" text box.
+-- Remote names to intercept. The "Remote Gestalt" text box was removed from the
+-- CONFIG tab, so this falls back to the default pattern list.
 function SilentAimHK.getRemoteNames()
 	local text = (Options.SAHKRemoteGestalt and Options.SAHKRemoteGestalt.Value) or ""
 	local cache = SilentAimHK.RemoteNameCache
@@ -10417,37 +10394,13 @@ function SilentAimHK.isVisible(player, character)
 	return visible
 end
 
--- Projectile Lead. Returns the position silent aim should target: the part's
--- current spot pushed forward along its velocity by the projectile's flight time
--- (distance / Projectile Speed). When the feature is off, or the speed slider is
--- unusable, the plain current position is returned so aiming is unchanged.
--- Global on purpose: the main chunk is already at Luau's 200-local register limit.
-function TSG_LeadTargetPos(part, basePos, originPos)
-	if not (Toggles.SAHKProjLead and Toggles.SAHKProjLead.Value) then
-		return basePos
-	end
-	local speed = (Options.SAHKProjSpeed and Options.SAHKProjSpeed.Value) or 150
-	if speed <= 1 then return basePos end
-	local vel = Vector3.zero
-	if part then
-		vel = part.AssemblyLinearVelocity or part.Velocity or Vector3.zero
-	end
-	local dist = (basePos - originPos).Magnitude
-	-- Clamp the flight time so a stale/teleporting velocity reading can never
-	-- fling the aim off into the distance.
-	local flightTime = math.clamp(dist / speed, 0, 0.4)
-	return basePos + vel * flightTime
-end
-
--- Where silent aim points. Projectile Lead (CONFIG tab) aims ahead of a moving
--- target; with it off this is simply the part's current position.
+-- Where silent aim points: the target part's current position. (Projectile Lead
+-- was removed from the CONFIG tab.)
 function SilentAimHK.predict(part)
 	if not part or not part.Parent then
 		return part and part.Position or nil
 	end
-	local camera = workspace.CurrentCamera
-	local origin = (camera and camera.CFrame.Position) or part.Position
-	return TSG_LeadTargetPos(part, part.Position, origin)
+	return part.Position
 end
 
 -- Picks the target part every throttle tick. FOV Radius limits the search unless
@@ -10461,7 +10414,6 @@ function SilentAimHK.findTarget()
 	local threeSixty = (Toggles.SAHK360Mode and Toggles.SAHK360Mode.Value) or false
 	local radius = (Options.SAHKFOVRadius and Options.SAHKFOVRadius.Value) or 100
 	local range = (Options.SAHKTargetRange and Options.SAHKTargetRange.Value) or 10000
-	local wallCheck = (Toggles.SAHKWallCheck and Toggles.SAHKWallCheck.Value) or false
 	local priority = (Options.SAHKPriorityMode and Options.SAHKPriorityMode.Value) or "Crosshair"
 	-- "All" (default) lets silent aim pick anyone; a specific name restricts it to
 	-- that one player.
@@ -10481,7 +10433,7 @@ function SilentAimHK.findTarget()
 					local worldDist = (otherRoot.Position - root.Position).Magnitude
 					if worldDist <= range then
 						local part = SilentAimHK.getTargetPart(otherChar)
-						if part and part.Parent and (not wallCheck or SilentAimHK.isVisible(otherPlayer, otherChar)) then
+						if part and part.Parent then
 							local screenPos, onScreen = camera:WorldToViewportPoint(part.Position)
 							local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
 							-- The FOV circle only constrains while 360 Mode is off.
@@ -18069,7 +18021,7 @@ do
 
 		local overlay = Instance.new("Frame")
 		overlay.Name = "TSG_BackdropGradient"
-		overlay.BackgroundColor3 = Color3.fromRGB(140, 190, 245)
+		overlay.BackgroundColor3 = Color3.fromRGB(150, 195, 240)
 		overlay.BorderSizePixel = 0
 		overlay.Size = UDim2.new(1, 0, 1, 0)
 		overlay.Position = UDim2.new(0, 0, 0, 0)
@@ -18088,7 +18040,7 @@ do
 		-- the very bottom so the change stays subtle.
 		gradient.Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(1, 0.85),
+			NumberSequenceKeypoint.new(1, 0.94),
 		})
 		gradient.Parent = overlay
 
