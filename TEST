@@ -3473,7 +3473,7 @@ end
 function TSG_FrameCharacterPreview()
 	local viewport = CharacterPreviewViewport
 	local model = CharacterPreviewModel
-	if not viewport or not model or not model:FindFirstChildOfClass("BasePart") then
+	if not viewport or not model or #CharacterPreviewPairs == 0 then
 		return
 	end
 
