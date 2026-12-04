@@ -3416,6 +3416,14 @@ function TSG_BuildCharacterPreviewModel()
 			or descendant:IsA("JointInstance")
 			or descendant:IsA("WeldConstraint") then
 			descendant:Destroy()
+		elseif descendant:IsA("BasePart") then
+			-- Anchor the parts so the clone stays still inside the viewport and
+			-- only the live pose copy below ever moves it.
+			descendant.Anchored = true
+			descendant.CanCollide = false
+			descendant.CanQuery = false
+			descendant.CanTouch = false
+			descendant.CastShadow = false
 		end
 	end
 
@@ -3469,21 +3477,44 @@ function TSG_UpdateCharacterPreview()
 end
 
 -- Locks the camera to the front of the character and fills the frame with it.
--- The preview model always faces -Z, so the camera sits on the -Z side.
+-- The preview model is centred on the HumanoidRootPart and always faces -Z, so
+-- the camera sits on the -Z side. The extents are measured from the paired parts
+-- only, so no stray instance can throw the framing off.
 function TSG_FrameCharacterPreview()
 	local viewport = CharacterPreviewViewport
-	local model = CharacterPreviewModel
-	if not viewport or not model or #CharacterPreviewPairs == 0 then
+	local pairs = CharacterPreviewPairs
+	if not viewport or not pairs or #pairs == 0 then
 		return
 	end
 
-	local boxCFrame, boxSize = model:GetBoundingBox()
+	local minPoint, maxPoint
+	for _, pair in ipairs(pairs) do
+		local part = pair.Clone
+		local half = part.Size * 0.5
+		local position = part.Position
+		local low = position - half
+		local high = position + half
+		if minPoint then
+			minPoint = Vector3.new(math.min(minPoint.X, low.X), math.min(minPoint.Y, low.Y), math.min(minPoint.Z, low.Z))
+			maxPoint = Vector3.new(math.max(maxPoint.X, high.X), math.max(maxPoint.Y, high.Y), math.max(maxPoint.Z, high.Z))
+		else
+			minPoint, maxPoint = low, high
+		end
+	end
+
+	if not minPoint then
+		return
+	end
+
+	local centre = (minPoint + maxPoint) * 0.5
+	local height = math.max(maxPoint.Y - minPoint.Y, 1)
+
 	local fov = 50
 	-- Fit the character's height into the viewport with a tiny margin.
-	local distance = (boxSize.Y * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02
+	local distance = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02
 
 	viewport:SetFieldOfView(fov)
-	viewport:SetCameraCFrame(CFrame.lookAt(boxCFrame.Position + Vector3.new(0, 0, -distance), boxCFrame.Position))
+	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(0, 0, -distance), centre))
 end
 
 -- Rebuilds the preview model/pairs from the current character and reframes it.
