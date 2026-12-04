@@ -3664,6 +3664,36 @@ CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
 	end,
 })
 
+-- Overlay toggles: individually show/hide the corner box, the vertical health
+-- bar and the health number. Turning one on or off re-locks the overlay so it
+-- repositions itself on the next frame.
+CharacterPreviewGroup:AddCheckbox("CharacterPreviewBox", {
+	Text = "Corner Box",
+	Default = true,
+	Callback = function()
+		CharacterPreviewBoxFrozen = false
+		if TSG_UpdateCharacterPreviewBox then TSG_UpdateCharacterPreviewBox() end
+	end,
+})
+
+CharacterPreviewGroup:AddCheckbox("CharacterPreviewHealthBar", {
+	Text = "Health Bar",
+	Default = true,
+	Callback = function()
+		CharacterPreviewBoxFrozen = false
+		if TSG_UpdateCharacterPreviewBox then TSG_UpdateCharacterPreviewBox() end
+	end,
+})
+
+CharacterPreviewGroup:AddCheckbox("CharacterPreviewHealthNumber", {
+	Text = "Health Number",
+	Default = true,
+	Callback = function()
+		CharacterPreviewBoxFrozen = false
+		if TSG_UpdateCharacterPreviewBox then TSG_UpdateCharacterPreviewBox() end
+	end,
+})
+
 -- Corner-bracket overlay + vertical health bar drawn over the viewport. They are
 -- parented to the viewport's Holder so they sit on top of the 3D render. Each
 -- bracket is two short lines, giving eight line frames in total, built inside a
@@ -3724,6 +3754,49 @@ CharacterPreviewHealthText.Size = UDim2.fromOffset(80, 16)
 CharacterPreviewHealthText.Text = "100"
 CharacterPreviewHealthText.Parent = CharacterPreviewViewport.Holder
 
+-- Small live stat readouts (speed, jump, ping, FPS) stacked in the preview's
+-- top-left corner. Built inside a global function so it does not consume the
+-- main chunk's local registers; the values are refreshed every frame.
+function TSG_BuildPreviewStats()
+	local holder = CharacterPreviewViewport.Holder
+
+	CharacterPreviewStats = Instance.new("Frame")
+	CharacterPreviewStats.Name = "PreviewStats"
+	CharacterPreviewStats.BackgroundTransparency = 1
+	CharacterPreviewStats.ZIndex = 6
+	CharacterPreviewStats.Position = UDim2.fromOffset(6, 6)
+	CharacterPreviewStats.Size = UDim2.fromOffset(110, 64)
+	CharacterPreviewStats.Parent = holder
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 1)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = CharacterPreviewStats
+
+	CharacterPreviewStatLabels = {}
+	local function makeStat(order, text)
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency = 1
+		label.LayoutOrder = order
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 12
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextColor3 = Color3.fromRGB(255, 255, 255)
+		label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		label.TextStrokeTransparency = 0.2
+		label.Size = UDim2.new(1, 0, 0, 14)
+		label.Text = text
+		label.Parent = CharacterPreviewStats
+		return label
+	end
+
+	CharacterPreviewStatLabels.Speed = makeStat(1, "Speed: 0")
+	CharacterPreviewStatLabels.Jump = makeStat(2, "Jump: 0")
+	CharacterPreviewStatLabels.Ping = makeStat(3, "Ping: 0")
+	CharacterPreviewStatLabels.FPS = makeStat(4, "FPS: 0")
+end
+TSG_BuildPreviewStats()
+
 -- Resolves and caches the library's ViewportFrame inside the preview Holder.
 function TSG_GetPreviewViewportFrame()
 	if CharacterPreviewFrame and CharacterPreviewFrame.Parent then
@@ -3772,15 +3845,62 @@ function TSG_UpdatePreviewHealthBar()
 	end
 end
 
+-- Refreshes the live stat readouts (speed, jump, ping, FPS). FPS is averaged over
+-- a quarter second so it does not flicker.
+function TSG_UpdatePreviewStats(dt)
+	local labels = CharacterPreviewStatLabels
+	if not labels then return end
+
+	local character = LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	if labels.Speed then
+		local speed = humanoid and humanoid.WalkSpeed or 0
+		labels.Speed.Text = "Speed: " .. tostring(math.floor(speed + 0.5))
+	end
+
+	if labels.Jump then
+		local jump = 0
+		if humanoid then
+			jump = humanoid.UseJumpPower and humanoid.JumpPower or humanoid.JumpHeight
+		end
+		labels.Jump.Text = "Jump: " .. tostring(math.floor(jump + 0.5))
+	end
+
+	if labels.Ping then
+		local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+		local ms = (ok and ping) and math.floor(ping * 1000 + 0.5) or 0
+		labels.Ping.Text = "Ping: " .. tostring(ms)
+	end
+
+	if labels.FPS then
+		CharacterPreviewFpsFrames = (CharacterPreviewFpsFrames or 0) + 1
+		CharacterPreviewFpsAccum = (CharacterPreviewFpsAccum or 0) + (dt or 0)
+		if CharacterPreviewFpsAccum >= 0.25 then
+			local fps = math.floor(CharacterPreviewFpsFrames / CharacterPreviewFpsAccum + 0.5)
+			labels.FPS.Text = "FPS: " .. tostring(fps)
+			CharacterPreviewFpsFrames = 0
+			CharacterPreviewFpsAccum = 0
+		end
+	end
+end
+
 -- Projects the character's bounds onto the viewport and lays the four corner
 -- brackets and the vertical health bar around it. It positions the overlay once,
 -- then locks it in place so it no longer shifts with every animation frame.
-function TSG_UpdateCharacterPreviewBox()
+function TSG_UpdateCharacterPreviewBox(dt)
 	local viewport = CharacterPreviewViewport
 	local corners = CharacterPreviewBoxCorners
 	if not viewport or not corners or #corners < 8 then
 		return
 	end
+
+	-- The stat readouts stay live even while the rest of the overlay is locked.
+	TSG_UpdatePreviewStats(dt)
+
+	local showBox = not Toggles.CharacterPreviewBox or Toggles.CharacterPreviewBox.Value
+	local showBar = not Toggles.CharacterPreviewHealthBar or Toggles.CharacterPreviewHealthBar.Value
+	local showNum = not Toggles.CharacterPreviewHealthNumber or Toggles.CharacterPreviewHealthNumber.Value
 
 	if CharacterPreviewBoxFrozen then
 		TSG_UpdatePreviewHealthBar()
@@ -3797,6 +3917,7 @@ function TSG_UpdateCharacterPreviewBox()
 			line.Visible = false
 		end
 		CharacterPreviewHealthBack.Visible = false
+		CharacterPreviewHealthText.Visible = false
 		return
 	end
 
@@ -3835,11 +3956,14 @@ function TSG_UpdateCharacterPreviewBox()
 			line.Visible = false
 		end
 		CharacterPreviewHealthBack.Visible = false
+		CharacterPreviewHealthText.Visible = false
 		return
 	end
 
 	local origin = vpFrame.AbsolutePosition - holder.AbsolutePosition
-	local px = origin.X + minX * vpSize.X
+	-- Nudge the whole overlay slightly further left so the bracket + bar + number
+	-- group reads as centred on the character.
+	local px = origin.X + minX * vpSize.X - 6
 	local py = origin.Y + minY * vpSize.Y
 	local pw = math.max((maxX - minX) * vpSize.X, 1)
 	local ph = math.max((maxY - minY) * vpSize.Y, 1)
@@ -3851,7 +3975,7 @@ function TSG_UpdateCharacterPreviewBox()
 	local function placeLine(line, x, y, w, h)
 		line.Position = UDim2.fromOffset(x, y)
 		line.Size = UDim2.fromOffset(w, h)
-		line.Visible = true
+		line.Visible = showBox
 	end
 
 	placeLine(corners[1], px, py, armLength, thickness)                              -- top-left, top arm
@@ -3871,11 +3995,11 @@ function TSG_UpdateCharacterPreviewBox()
 	local healthBack = CharacterPreviewHealthBack
 	healthBack.Position = UDim2.fromOffset(barX, py)
 	healthBack.Size = UDim2.fromOffset(barWidth, ph)
-	healthBack.Visible = true
+	healthBack.Visible = showBar
 
 	local healthText = CharacterPreviewHealthText
 	healthText.Position = UDim2.fromOffset(barX - 10, py + ph * 0.5)
-	healthText.Visible = true
+	healthText.Visible = showNum
 
 	-- Lock the overlay now that it is positioned.
 	CharacterPreviewBoxFrozen = true
@@ -3886,10 +4010,11 @@ end
 -- Fill and frame the preview once the character is available.
 task.defer(TSG_RefreshCharacterPreview)
 
--- Live pose copy, runs every frame.
-track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
+-- The preview is a static snapshot now: the pose is copied once when the model
+-- is built (and again on respawn), so there is no per-frame live pose loop.
 
--- Position the corner box + health bar once, then keep the health fill live.
+-- Position the corner box + health bar once, then keep the health fill and the
+-- stat readouts live.
 track("CharacterPreview_Box", TSG_LoopConnect(TSG_UpdateCharacterPreviewBox))
 
 -- Rebuild the preview on respawn once the new character has loaded.
