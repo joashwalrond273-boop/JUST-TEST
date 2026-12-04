@@ -3130,10 +3130,11 @@ AdvanceHealConfig:AddSlider("AutoEatCooldown", {
 -- chunk is already at Luau's 200-local limit.
 CharacterPreviewGroup = Tabs.Main:AddLeftGroupbox("CHARACTER PREVIEW", "user")
 
--- COSMETICS and CONFIG sit side by side in one tabbox. This menu now lives in
--- the MAIN tab's left column (swapped with the Attach/Fling menu). Globals on
--- purpose: the main chunk is already at Luau's 200-local register limit.
-CosmeticsTabBox = Tabs.Main:AddLeftTabbox()
+-- COSMETICS and CONFIG sit side by side in one tabbox. This menu lives in the
+-- MAIN tab's right column (swapped with the Attach/Fling menu), with the
+-- Spectate/Teleport tabbox appearing underneath it. Globals on purpose: the
+-- main chunk is already at Luau's 200-local register limit.
+CosmeticsTabBox = Tabs.Main:AddRightTabbox()
 CosmeticsGroup = CosmeticsTabBox:AddTab("COSMETICS", "crown")
 
 CosmeticPresets = {}
@@ -3648,9 +3649,14 @@ CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview",
 	Height = 200,
 })
 
+-- The preview board has its own CONFIG menu: a nested tabbox inside the
+-- groupbox that holds the SIZE slider and the display toggles. The viewport
+-- above stays visible as the preview itself.
+CharacterPreviewConfig = CharacterPreviewGroup:AddTabbox():AddTab("CONFIG", "settings")
+
 -- Size slider: scales the character inside the frame. 100% fits it exactly,
 -- lower percentages zoom out. The frame re-locks the overlay on every change.
-CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
+CharacterPreviewConfig:AddSlider("CharacterPreviewSize", {
 	Text = "SIZE",
 	Default = 73,
 	Min = 10,
@@ -3665,10 +3671,10 @@ CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
 })
 
 -- Live Movement: when on, the preview copies your character's pose every frame
--- so it moves; when off it stays a static snapshot of the body.
-CharacterPreviewGroup:AddCheckbox("CharacterPreviewLive", {
+-- so it moves; when off it stays a static snapshot of the body. On by default.
+CharacterPreviewConfig:AddCheckbox("CharacterPreviewLive", {
 	Text = "Live Movement",
-	Default = false,
+	Default = true,
 	Callback = function(value)
 		disconnect("CharacterPreview_Live")
 		if value then
@@ -3678,9 +3684,9 @@ CharacterPreviewGroup:AddCheckbox("CharacterPreviewLive", {
 })
 
 -- Overlay toggles: individually show/hide the corner box, the vertical health
--- bar and the health number. Turning one on or off re-locks the overlay so it
--- repositions itself on the next frame.
-CharacterPreviewGroup:AddCheckbox("CharacterPreviewBox", {
+-- bar, the health number and the speed readout. Turning one on or off re-locks
+-- the overlay so it repositions itself on the next frame.
+CharacterPreviewConfig:AddCheckbox("CharacterPreviewBox", {
 	Text = "Corner Box",
 	Default = true,
 	Callback = function()
@@ -3689,7 +3695,7 @@ CharacterPreviewGroup:AddCheckbox("CharacterPreviewBox", {
 	end,
 })
 
-CharacterPreviewGroup:AddCheckbox("CharacterPreviewHealthBar", {
+CharacterPreviewConfig:AddCheckbox("CharacterPreviewHealthBar", {
 	Text = "Health Bar",
 	Default = true,
 	Callback = function()
@@ -3698,8 +3704,17 @@ CharacterPreviewGroup:AddCheckbox("CharacterPreviewHealthBar", {
 	end,
 })
 
-CharacterPreviewGroup:AddCheckbox("CharacterPreviewHealthNumber", {
+CharacterPreviewConfig:AddCheckbox("CharacterPreviewHealthNumber", {
 	Text = "Health Number",
+	Default = true,
+	Callback = function()
+		CharacterPreviewBoxFrozen = false
+		if TSG_UpdateCharacterPreviewBox then TSG_UpdateCharacterPreviewBox() end
+	end,
+})
+
+CharacterPreviewConfig:AddCheckbox("CharacterPreviewSpeed", {
+	Text = "Speed",
 	Default = true,
 	Callback = function()
 		CharacterPreviewBoxFrozen = false
@@ -3767,6 +3782,22 @@ CharacterPreviewHealthText.Size = UDim2.fromOffset(80, 16)
 CharacterPreviewHealthText.Text = "100"
 CharacterPreviewHealthText.Parent = CharacterPreviewViewport.Holder
 
+-- Numeric speed readout, drawn horizontally just under the character's feet.
+CharacterPreviewSpeedText = Instance.new("TextLabel")
+CharacterPreviewSpeedText.Name = "PreviewSpeedText"
+CharacterPreviewSpeedText.BackgroundTransparency = 1
+CharacterPreviewSpeedText.ZIndex = 8
+CharacterPreviewSpeedText.Visible = false
+CharacterPreviewSpeedText.Font = Enum.Font.GothamBold
+CharacterPreviewSpeedText.TextSize = 14
+CharacterPreviewSpeedText.TextColor3 = Color3.fromRGB(255, 255, 255)
+CharacterPreviewSpeedText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+CharacterPreviewSpeedText.TextStrokeTransparency = 0
+CharacterPreviewSpeedText.AnchorPoint = Vector2.new(0.5, 0)
+CharacterPreviewSpeedText.Size = UDim2.fromOffset(100, 16)
+CharacterPreviewSpeedText.Text = "0"
+CharacterPreviewSpeedText.Parent = CharacterPreviewViewport.Holder
+
 -- Resolves and caches the library's ViewportFrame inside the preview Holder.
 function TSG_GetPreviewViewportFrame()
 	if CharacterPreviewFrame and CharacterPreviewFrame.Parent then
@@ -3813,6 +3844,11 @@ function TSG_UpdatePreviewHealthBar()
 	if CharacterPreviewHealthText then
 		CharacterPreviewHealthText.Text = tostring(math.floor(health))
 	end
+
+	if CharacterPreviewSpeedText then
+		local speed = humanoid and humanoid.WalkSpeed or 0
+		CharacterPreviewSpeedText.Text = tostring(math.floor(speed + 0.5))
+	end
 end
 
 -- Projects the character's bounds onto the viewport and lays the four corner
@@ -3828,6 +3864,7 @@ function TSG_UpdateCharacterPreviewBox()
 	local showBox = not Toggles.CharacterPreviewBox or Toggles.CharacterPreviewBox.Value
 	local showBar = not Toggles.CharacterPreviewHealthBar or Toggles.CharacterPreviewHealthBar.Value
 	local showNum = not Toggles.CharacterPreviewHealthNumber or Toggles.CharacterPreviewHealthNumber.Value
+	local showSpeed = not Toggles.CharacterPreviewSpeed or Toggles.CharacterPreviewSpeed.Value
 
 	if CharacterPreviewBoxFrozen then
 		TSG_UpdatePreviewHealthBar()
@@ -3845,6 +3882,7 @@ function TSG_UpdateCharacterPreviewBox()
 		end
 		CharacterPreviewHealthBack.Visible = false
 		CharacterPreviewHealthText.Visible = false
+		CharacterPreviewSpeedText.Visible = false
 		return
 	end
 
@@ -3884,6 +3922,7 @@ function TSG_UpdateCharacterPreviewBox()
 		end
 		CharacterPreviewHealthBack.Visible = false
 		CharacterPreviewHealthText.Visible = false
+		CharacterPreviewSpeedText.Visible = false
 		return
 	end
 
@@ -3928,6 +3967,11 @@ function TSG_UpdateCharacterPreviewBox()
 	healthText.Position = UDim2.fromOffset(barX - 10, py + ph * 0.5)
 	healthText.Visible = showNum
 
+	-- Speed readout centred just under the character's feet.
+	local speedText = CharacterPreviewSpeedText
+	speedText.Position = UDim2.fromOffset(px + pw * 0.5, py + ph + 4)
+	speedText.Visible = showSpeed
+
 	-- Lock the overlay now that it is positioned.
 	CharacterPreviewBoxFrozen = true
 
@@ -3938,10 +3982,16 @@ end
 task.defer(TSG_RefreshCharacterPreview)
 
 -- The preview snapshots the pose once when the model is built (and again on
--- respawn); the "Live Movement" checkbox starts a per-frame pose loop on demand.
+-- respawn); the "Live Movement" checkbox starts the per-frame pose loop.
 
 -- Position the corner box + health bar once, then keep the health fill live.
 track("CharacterPreview_Box", TSG_LoopConnect(TSG_UpdateCharacterPreviewBox))
+
+-- Live Movement defaults on, so start the pose loop right away.
+disconnect("CharacterPreview_Live")
+if Toggles.CharacterPreviewLive and Toggles.CharacterPreviewLive.Value then
+	track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
+end
 
 -- Rebuild the preview on respawn once the new character has loaded.
 track("CharacterPreview_Respawn", LocalPlayer.CharacterAdded:Connect(function()
@@ -5434,9 +5484,9 @@ end
 
 wireConfigVisibility()
 
--- ATTACH / FLING now live in the MAIN tab's right column (swapped with the
--- Cosmetics/Config menu), below the Spectate/Teleport tabbox.
-local FunTabBox = Tabs.Main:AddRightTabbox()
+-- ATTACH / FLING live in the MAIN tab's left column (swapped with the
+-- Cosmetics/Config menu), below the Character Preview board.
+local FunTabBox = Tabs.Main:AddLeftTabbox()
 local AttachTab = FunTabBox:AddTab("ATTACH", "link")
 local FlingTab = FunTabBox:AddTab("FLING", "swords")
 
