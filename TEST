@@ -3606,7 +3606,13 @@ CharacterPreviewConfig:AddCheckbox("CharacterPreviewLive", {
 	Callback = function(value)
 		disconnect("CharacterPreview_Live")
 		if value then
-			track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
+			-- Only copy the pose while the board is on screen; a hidden preview
+			-- has nothing to animate.
+			track("CharacterPreview_Live", TSG_LoopConnect(function()
+				if TSG_IsCharacterPreviewVisible() then
+					TSG_UpdateCharacterPreview()
+				end
+			end))
 		end
 	end,
 })
@@ -3726,6 +3732,24 @@ CharacterPreviewSpeedText.Size = UDim2.fromOffset(100, 16)
 CharacterPreviewSpeedText.Text = "0"
 CharacterPreviewSpeedText.Parent = CharacterPreviewViewport.Holder
 
+-- True while the CHARACTER board is actually on screen: the tab's container and
+-- every ancestor GuiObject must be Visible, and the ScreenGui must be Enabled.
+-- The preview's per-frame loops bail out while this is false so a hidden board
+-- costs nothing.
+function TSG_IsCharacterPreviewVisible()
+	local node = CharacterPreviewGroup and CharacterPreviewGroup.Container
+	while node do
+		if node:IsA("LayerCollector") then
+			return node.Enabled
+		end
+		if node:IsA("GuiObject") and not node.Visible then
+			return false
+		end
+		node = node.Parent
+	end
+	return false
+end
+
 -- Resolves and caches the library's ViewportFrame inside the preview Holder.
 function TSG_GetPreviewViewportFrame()
 	if CharacterPreviewFrame and CharacterPreviewFrame.Parent then
@@ -3759,23 +3783,39 @@ function TSG_UpdatePreviewHealthBar()
 		fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
 	end
 
+	-- Only touch the UI when something actually changed: writing Text/Size/Color3
+	-- every frame forces a needless re-render of the labels.
 	local fill = CharacterPreviewHealthFill
-	fill.Size = UDim2.new(1, 0, fraction, 0)
+	local newSize = UDim2.new(1, 0, fraction, 0)
+	if fill.Size ~= newSize then
+		fill.Size = newSize
+	end
+
+	local newColor
 	if fraction > 0.6 then
-		fill.BackgroundColor3 = Color3.fromRGB(0, 220, 60)
+		newColor = Color3.fromRGB(0, 220, 60)
 	elseif fraction > 0.3 then
-		fill.BackgroundColor3 = Color3.fromRGB(230, 200, 0)
+		newColor = Color3.fromRGB(230, 200, 0)
 	else
-		fill.BackgroundColor3 = Color3.fromRGB(230, 40, 40)
+		newColor = Color3.fromRGB(230, 40, 40)
+	end
+	if fill.BackgroundColor3 ~= newColor then
+		fill.BackgroundColor3 = newColor
 	end
 
 	if CharacterPreviewHealthText then
-		CharacterPreviewHealthText.Text = tostring(math.floor(health))
+		local healthText = tostring(math.floor(health))
+		if CharacterPreviewHealthText.Text ~= healthText then
+			CharacterPreviewHealthText.Text = healthText
+		end
 	end
 
 	if CharacterPreviewSpeedText then
 		local speed = humanoid and humanoid.WalkSpeed or 0
-		CharacterPreviewSpeedText.Text = tostring(math.floor(speed + 0.5))
+		local speedText = tostring(math.floor(speed + 0.5))
+		if CharacterPreviewSpeedText.Text ~= speedText then
+			CharacterPreviewSpeedText.Text = speedText
+		end
 	end
 end
 
@@ -3786,6 +3826,11 @@ function TSG_UpdateCharacterPreviewBox()
 	local viewport = CharacterPreviewViewport
 	local corners = CharacterPreviewBoxCorners
 	if not viewport or not corners or #corners < 8 then
+		return
+	end
+
+	-- Nothing to update while the board is off screen.
+	if not TSG_IsCharacterPreviewVisible() then
 		return
 	end
 
