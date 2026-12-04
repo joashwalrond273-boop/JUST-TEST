@@ -3379,8 +3379,26 @@ end
 -- Luau's 200-local limit.
 CharacterPreviewGroup = Tabs.Main:AddRightGroupbox("CHARACTER PREVIEW", "user")
 
--- Builds a static clone of the current character for the viewport. Scripts and
--- gameplay instances are stripped so nothing runs inside the preview.
+-- Preview state: the cloned model and the real<->clone part pairs that the live
+-- pose copy runs over every frame.
+CharacterPreviewModel = nil
+CharacterPreviewPairs = {}
+
+-- Full name path of a descendant (relative to root). The preview clone has an
+-- identical hierarchy, so matching paths pair the real and cloned parts.
+function TSG_CharacterPartPath(instance, root)
+	local path = {}
+	local node = instance
+	while node and node ~= root do
+		table.insert(path, 1, node.Name)
+		node = node.Parent
+	end
+	return table.concat(path, "/")
+end
+
+-- Builds a clean clone of the current character. Scripts, gameplay instances and
+-- joints are stripped so nothing moves the parts except the live pose copy below
+-- (and nothing runs inside the preview).
 function TSG_BuildCharacterPreviewModel()
 	local character = LocalPlayer.Character
 	if not character or not character:IsDescendantOf(workspace) then
@@ -3394,7 +3412,9 @@ function TSG_BuildCharacterPreviewModel()
 			or descendant:IsA("Sound")
 			or descendant:IsA("BillboardGui")
 			or descendant:IsA("SurfaceGui")
-			or descendant:IsA("Highlight") then
+			or descendant:IsA("Highlight")
+			or descendant:IsA("JointInstance")
+			or descendant:IsA("WeldConstraint") then
 			descendant:Destroy()
 		end
 	end
@@ -3402,25 +3422,101 @@ function TSG_BuildCharacterPreviewModel()
 	return model
 end
 
-CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview", {
-	Object = TSG_BuildCharacterPreviewModel() or Instance.new("Model"),
-	Clone = false,
-	Interactive = true,
-	AutoFocus = true,
-	Height = 220,
-})
+-- Pairs every part of the real character with its clone in the preview model.
+function TSG_BuildCharacterPreviewPairs(character, model)
+	local cloneByPath = {}
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			cloneByPath[TSG_CharacterPartPath(descendant, model)] = descendant
+		end
+	end
 
-function TSG_RefreshCharacterPreview()
-	local model = TSG_BuildCharacterPreviewModel()
-	if model and CharacterPreviewViewport then
-		CharacterPreviewViewport:SetObject(model)
-		CharacterPreviewViewport:Focus()
+	local pairs = {}
+	for _, descendant in ipairs(character:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			local clone = cloneByPath[TSG_CharacterPartPath(descendant, character)]
+			if clone then
+				table.insert(pairs, { Real = descendant, Clone = clone })
+			end
+		end
+	end
+
+	return pairs
+end
+
+-- Copies the live pose from the real character onto the preview clone every
+-- frame. Positions are taken relative to the HumanoidRootPart, so the preview
+-- stays centred and keeps facing the camera (front view) no matter where the
+-- character moves or turns in the world.
+function TSG_UpdateCharacterPreview()
+	local pairs = CharacterPreviewPairs
+	local character = LocalPlayer.Character
+	if not character or not pairs or #pairs == 0 then
+		return
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	local inverseRoot = root.CFrame:Inverse()
+	for _, pair in ipairs(pairs) do
+		if pair.Real.Parent and pair.Clone.Parent then
+			pair.Clone.CFrame = inverseRoot * pair.Real.CFrame
+		end
 	end
 end
 
--- Character is usually already loaded when the UI is built, but refresh once more
--- after the first frame in case it streams in late.
+-- Locks the camera to the front of the character and fills the frame with it.
+-- The preview model always faces -Z, so the camera sits on the -Z side.
+function TSG_FrameCharacterPreview()
+	local viewport = CharacterPreviewViewport
+	local model = CharacterPreviewModel
+	if not viewport or not model or not model:FindFirstChildOfClass("BasePart") then
+		return
+	end
+
+	local boxCFrame, boxSize = model:GetBoundingBox()
+	local fov = 50
+	-- Fit the character's height into the viewport with a tiny margin.
+	local distance = (boxSize.Y * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02
+
+	viewport:SetFieldOfView(fov)
+	viewport:SetCameraCFrame(CFrame.lookAt(boxCFrame.Position + Vector3.new(0, 0, -distance), boxCFrame.Position))
+end
+
+-- Rebuilds the preview model/pairs from the current character and reframes it.
+function TSG_RefreshCharacterPreview()
+	local character = LocalPlayer.Character
+	if not character or not character:IsDescendantOf(workspace) then
+		return
+	end
+
+	CharacterPreviewModel = TSG_BuildCharacterPreviewModel() or Instance.new("Model")
+	CharacterPreviewPairs = TSG_BuildCharacterPreviewPairs(character, CharacterPreviewModel)
+
+	if CharacterPreviewViewport then
+		CharacterPreviewViewport:SetObject(CharacterPreviewModel)
+		-- Move the clone to its centred pose before framing so the camera fits it.
+		TSG_UpdateCharacterPreview()
+		TSG_FrameCharacterPreview()
+	end
+end
+
+CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview", {
+	Object = Instance.new("Model"),
+	Clone = false,
+	Interactive = false,
+	AutoFocus = false,
+	Height = 240,
+})
+
+-- Fill and frame the preview once the character is available.
 task.defer(TSG_RefreshCharacterPreview)
+
+-- Live pose copy, runs every frame.
+track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
 
 -- Rebuild the preview on respawn once the new character has loaded.
 track("CharacterPreview_Respawn", LocalPlayer.CharacterAdded:Connect(function()
