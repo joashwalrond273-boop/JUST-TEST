@@ -3124,11 +3124,14 @@ AdvanceHealConfig:AddSlider("AutoEatCooldown", {
 -- ============================================================================
 -- MAIN TAB (COSMETICS / CONFIG / SPECTATE)
 -- ============================================================================
--- CHARACTER PREVIEW groupbox: a live 3D render of the local player's character.
--- Created here (before Cosmetics/Config) so it sits at the top of the MAIN tab's
--- left column; its contents are built further below. Global on purpose: the main
--- chunk is already at Luau's 200-local limit.
-CharacterPreviewGroup = Tabs.Main:AddLeftGroupbox("CHARACTER PREVIEW", "user")
+-- CHARACTER board: the live 3D render of the local player's character and its
+-- CONFIG sit side by side as two tabs, just like the Camlock tab and its CONFIG
+-- tab. Created here (before Cosmetics/Config) so it sits at the top of the MAIN
+-- tab's left column; its contents are built further below. Globals on purpose:
+-- the main chunk is already at Luau's 200-local limit.
+CharacterTabBox = Tabs.Main:AddLeftTabbox()
+CharacterPreviewGroup = CharacterTabBox:AddTab("CHARACTER", "user")
+CharacterPreviewConfig = CharacterTabBox:AddTab("CONFIG", "settings")
 
 -- COSMETICS and CONFIG sit side by side in one tabbox. This menu lives in the
 -- MAIN tab's right column (swapped with the Attach/Fling menu), with the
@@ -3649,10 +3652,8 @@ CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview",
 	Height = 200,
 })
 
--- The preview board has its own CONFIG menu: a nested tabbox inside the
--- groupbox that holds the SIZE slider and the display toggles. The viewport
--- above stays visible as the preview itself.
-CharacterPreviewConfig = CharacterPreviewGroup:AddTabbox():AddTab("CONFIG", "settings")
+-- The controls below live on the board's CONFIG tab (created up top, next to
+-- the CHARACTER tab). The preview viewport above stays on the CHARACTER tab.
 
 -- Size slider: scales the character inside the frame. 100% fits it exactly,
 -- lower percentages zoom out. The frame re-locks the overlay on every change.
@@ -3969,7 +3970,7 @@ function TSG_UpdateCharacterPreviewBox()
 
 	-- Speed readout centred just under the character's feet.
 	local speedText = CharacterPreviewSpeedText
-	speedText.Position = UDim2.fromOffset(px + pw * 0.5, py + ph + 4)
+	speedText.Position = UDim2.fromOffset(px + pw * 0.5, py + ph - 2)
 	speedText.Visible = showSpeed
 
 	-- Lock the overlay now that it is positioned.
