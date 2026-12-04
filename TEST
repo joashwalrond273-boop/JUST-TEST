@@ -3381,10 +3381,11 @@ CharacterPreviewGroup = Tabs.Main:AddRightGroupbox("CHARACTER PREVIEW", "user")
 
 -- Preview state: the cloned model and the real<->clone part pairs that the live
 -- pose copy runs over every frame. Size (%) scales how large the character is
--- drawn in the frame; 100 fills it exactly.
+-- drawn in the frame. Frame caches the library's ViewportFrame once found.
 CharacterPreviewModel = nil
 CharacterPreviewPairs = {}
-CharacterPreviewSize = 100
+CharacterPreviewSize = 80
+CharacterPreviewFrame = nil
 
 -- Full name path of a descendant (relative to root). The preview clone has an
 -- identical hierarchy, so matching paths pair the real and cloned parts.
@@ -3478,15 +3479,13 @@ function TSG_UpdateCharacterPreview()
 	end
 end
 
--- Locks the camera to the front of the character and fills the frame with it.
--- The preview model is centred on the HumanoidRootPart and always faces -Z, so
--- the camera sits on the -Z side. The extents are measured from the paired parts
--- only, so no stray instance can throw the framing off.
-function TSG_FrameCharacterPreview()
-	local viewport = CharacterPreviewViewport
+-- Axis-aligned bounds (in the viewport's model space) of every paired preview
+-- part. Only the parts we actually control contribute, so nothing else can throw
+-- the framing or the overlay off.
+function TSG_GetCharacterPreviewBounds()
 	local pairs = CharacterPreviewPairs
-	if not viewport or not pairs or #pairs == 0 then
-		return
+	if not pairs or #pairs == 0 then
+		return nil, nil
 	end
 
 	local minPoint, maxPoint
@@ -3504,6 +3503,19 @@ function TSG_FrameCharacterPreview()
 		end
 	end
 
+	return minPoint, maxPoint
+end
+
+-- Locks the camera to the front of the character and fills the frame with it.
+-- The preview model is centred on the HumanoidRootPart and always faces -Z, so
+-- the camera sits on the -Z side. The view is nudged a little to the right.
+function TSG_FrameCharacterPreview()
+	local viewport = CharacterPreviewViewport
+	if not viewport then
+		return
+	end
+
+	local minPoint, maxPoint = TSG_GetCharacterPreviewBounds()
 	if not minPoint then
 		return
 	end
@@ -3516,8 +3528,11 @@ function TSG_FrameCharacterPreview()
 	-- the size slider scale it: a larger size pulls the camera closer.
 	local distance = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02 * (100 / CharacterPreviewSize)
 
+	-- Offset the whole view a little so the character sits right of centre.
+	local shift = height * 0.07
+
 	viewport:SetFieldOfView(fov)
-	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(0, 0, -distance), centre))
+	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(shift, 0, -distance), centre + Vector3.new(shift, 0, 0)))
 end
 
 -- Rebuilds the preview model/pairs from the current character and reframes it.
@@ -3550,7 +3565,7 @@ CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview",
 -- higher zooms in, lower zooms out.
 CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
 	Text = "SIZE",
-	Default = 100,
+	Default = 80,
 	Min = 25,
 	Max = 400,
 	Rounding = 0,
@@ -3561,11 +3576,166 @@ CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
 	end,
 })
 
+-- 2D box + vertical health bar drawn over the viewport. They are parented to the
+-- viewport's Holder so they sit on top of the 3D render, and are repositioned to
+-- the character's projected bounds every frame (see TSG_UpdateCharacterPreviewBox).
+CharacterPreviewBox = Instance.new("Frame")
+CharacterPreviewBox.Name = "PreviewBox"
+CharacterPreviewBox.BackgroundTransparency = 1
+CharacterPreviewBox.BorderSizePixel = 0
+CharacterPreviewBox.ZIndex = 5
+CharacterPreviewBox.Visible = false
+CharacterPreviewBox.Parent = CharacterPreviewViewport.Holder
+
+CharacterPreviewBoxStroke = Instance.new("UIStroke")
+CharacterPreviewBoxStroke.Color = Color3.fromRGB(255, 255, 255)
+CharacterPreviewBoxStroke.Thickness = 1.5
+CharacterPreviewBoxStroke.Parent = CharacterPreviewBox
+
+CharacterPreviewHealthBack = Instance.new("Frame")
+CharacterPreviewHealthBack.Name = "PreviewHealthBack"
+CharacterPreviewHealthBack.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+CharacterPreviewHealthBack.BorderSizePixel = 0
+CharacterPreviewHealthBack.ZIndex = 6
+CharacterPreviewHealthBack.Visible = false
+CharacterPreviewHealthBack.Parent = CharacterPreviewViewport.Holder
+
+CharacterPreviewHealthStroke = Instance.new("UIStroke")
+CharacterPreviewHealthStroke.Color = Color3.fromRGB(0, 0, 0)
+CharacterPreviewHealthStroke.Thickness = 1
+CharacterPreviewHealthStroke.Parent = CharacterPreviewHealthBack
+
+CharacterPreviewHealthFill = Instance.new("Frame")
+CharacterPreviewHealthFill.Name = "PreviewHealthFill"
+CharacterPreviewHealthFill.BackgroundColor3 = Color3.fromRGB(0, 220, 60)
+CharacterPreviewHealthFill.BorderSizePixel = 0
+CharacterPreviewHealthFill.AnchorPoint = Vector2.new(0, 1)
+CharacterPreviewHealthFill.Position = UDim2.new(0, 0, 1, 0)
+CharacterPreviewHealthFill.Size = UDim2.new(1, 0, 1, 0)
+CharacterPreviewHealthFill.ZIndex = 7
+CharacterPreviewHealthFill.Parent = CharacterPreviewHealthBack
+
+-- Resolves and caches the library's ViewportFrame inside the preview Holder.
+function TSG_GetPreviewViewportFrame()
+	if CharacterPreviewFrame and CharacterPreviewFrame.Parent then
+		return CharacterPreviewFrame
+	end
+
+	local holder = CharacterPreviewViewport and CharacterPreviewViewport.Holder
+	if not holder then
+		return nil
+	end
+
+	for _, descendant in ipairs(holder:GetDescendants()) do
+		if descendant:IsA("ViewportFrame") then
+			CharacterPreviewFrame = descendant
+			return descendant
+		end
+	end
+
+	return nil
+end
+
+-- Projects the character's bounds onto the viewport and wraps the 2D box and the
+-- vertical health bar around it. Runs every frame so it tracks the live pose.
+function TSG_UpdateCharacterPreviewBox()
+	local viewport = CharacterPreviewViewport
+	local box = CharacterPreviewBox
+	if not viewport or not box then
+		return
+	end
+
+	local vpFrame = TSG_GetPreviewViewportFrame()
+	local holder = viewport.Holder
+	local vpSize = vpFrame and vpFrame.AbsoluteSize
+	local minPoint, maxPoint = TSG_GetCharacterPreviewBounds()
+
+	if not holder or not vpFrame or not minPoint or not vpSize or vpSize.X < 1 or vpSize.Y < 1 then
+		box.Visible = false
+		CharacterPreviewHealthBack.Visible = false
+		return
+	end
+
+	local camera = viewport.Camera
+	local camCFrame = camera.CFrame
+	local tanY = math.tan(math.rad(camera.FieldOfView * 0.5))
+	local aspect = vpSize.X / vpSize.Y
+
+	-- Project the 8 corners of the bounds and keep the on-screen extents.
+	local minX, minY = math.huge, math.huge
+	local maxX, maxY = -math.huge, -math.huge
+	for xi = 0, 1 do
+		for yi = 0, 1 do
+			for zi = 0, 1 do
+				local corner = Vector3.new(
+					xi == 0 and minPoint.X or maxPoint.X,
+					yi == 0 and minPoint.Y or maxPoint.Y,
+					zi == 0 and minPoint.Z or maxPoint.Z
+				)
+				local relative = camCFrame:PointToObjectSpace(corner)
+				local depth = -relative.Z
+				if depth > 0.01 then
+					local fx = 0.5 + relative.X / (depth * tanY * aspect * 2)
+					local fy = 0.5 - relative.Y / (depth * tanY * 2)
+					minX = math.min(minX, fx)
+					maxX = math.max(maxX, fx)
+					minY = math.min(minY, fy)
+					maxY = math.max(maxY, fy)
+				end
+			end
+		end
+	end
+
+	if minX == math.huge then
+		box.Visible = false
+		CharacterPreviewHealthBack.Visible = false
+		return
+	end
+
+	local origin = vpFrame.AbsolutePosition - holder.AbsolutePosition
+	local px = origin.X + minX * vpSize.X
+	local py = origin.Y + minY * vpSize.Y
+	local pw = math.max((maxX - minX) * vpSize.X, 1)
+	local ph = math.max((maxY - minY) * vpSize.Y, 1)
+
+	box.Position = UDim2.fromOffset(px, py)
+	box.Size = UDim2.fromOffset(pw, ph)
+	box.Visible = true
+
+	-- Vertical health bar tucked just to the left of the box.
+	local barWidth = 4
+	local barGap = 4
+	local healthBack = CharacterPreviewHealthBack
+	healthBack.Position = UDim2.fromOffset(px - barGap - barWidth, py)
+	healthBack.Size = UDim2.fromOffset(barWidth, ph)
+	healthBack.Visible = true
+
+	local character = LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local fraction = 1
+	if humanoid and humanoid.MaxHealth > 0 then
+		fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
+	end
+
+	local fill = CharacterPreviewHealthFill
+	fill.Size = UDim2.new(1, 0, fraction, 0)
+	if fraction > 0.6 then
+		fill.BackgroundColor3 = Color3.fromRGB(0, 220, 60)
+	elseif fraction > 0.3 then
+		fill.BackgroundColor3 = Color3.fromRGB(230, 200, 0)
+	else
+		fill.BackgroundColor3 = Color3.fromRGB(230, 40, 40)
+	end
+end
+
 -- Fill and frame the preview once the character is available.
 task.defer(TSG_RefreshCharacterPreview)
 
 -- Live pose copy, runs every frame.
 track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
+
+-- Keep the 2D box and health bar glued to the character every frame.
+track("CharacterPreview_Box", TSG_LoopConnect(TSG_UpdateCharacterPreviewBox))
 
 -- Rebuild the preview on respawn once the new character has loaded.
 track("CharacterPreview_Respawn", LocalPlayer.CharacterAdded:Connect(function()
