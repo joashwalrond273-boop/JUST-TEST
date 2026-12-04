@@ -3672,10 +3672,10 @@ CharacterPreviewConfig:AddSlider("CharacterPreviewSize", {
 })
 
 -- Live Movement: when on, the preview copies your character's pose every frame
--- so it moves; when off it stays a static snapshot of the body. On by default.
+-- so it moves; when off it stays a static snapshot of the body.
 CharacterPreviewConfig:AddCheckbox("CharacterPreviewLive", {
 	Text = "Live Movement",
-	Default = true,
+	Default = false,
 	Callback = function(value)
 		disconnect("CharacterPreview_Live")
 		if value then
@@ -3983,16 +3983,10 @@ end
 task.defer(TSG_RefreshCharacterPreview)
 
 -- The preview snapshots the pose once when the model is built (and again on
--- respawn); the "Live Movement" checkbox starts the per-frame pose loop.
+-- respawn); the "Live Movement" checkbox starts the per-frame pose loop on demand.
 
 -- Position the corner box + health bar once, then keep the health fill live.
 track("CharacterPreview_Box", TSG_LoopConnect(TSG_UpdateCharacterPreviewBox))
-
--- Live Movement defaults on, so start the pose loop right away.
-disconnect("CharacterPreview_Live")
-if Toggles.CharacterPreviewLive and Toggles.CharacterPreviewLive.Value then
-	track("CharacterPreview_Live", TSG_LoopConnect(TSG_UpdateCharacterPreview))
-end
 
 -- Rebuild the preview on respawn once the new character has loaded.
 track("CharacterPreview_Respawn", LocalPlayer.CharacterAdded:Connect(function()
