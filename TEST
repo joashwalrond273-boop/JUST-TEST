@@ -3124,6 +3124,12 @@ AdvanceHealConfig:AddSlider("AutoEatCooldown", {
 -- ============================================================================
 -- MAIN TAB (COSMETICS / CONFIG / SPECTATE)
 -- ============================================================================
+-- CHARACTER PREVIEW groupbox: a live 3D render of the local player's character.
+-- Created here (before Cosmetics/Config) so it sits at the top of the MAIN tab's
+-- left column; its contents are built further below. Global on purpose: the main
+-- chunk is already at Luau's 200-local limit.
+CharacterPreviewGroup = Tabs.Main:AddLeftGroupbox("CHARACTER PREVIEW", "user")
+
 -- COSMETICS and CONFIG sit side by side in one tabbox. This menu now lives in
 -- the MAIN tab's left column (swapped with the Attach/Fling menu). Globals on
 -- purpose: the main chunk is already at Luau's 200-local register limit.
@@ -3372,12 +3378,6 @@ for _, folder in ipairs(soundFolders) do
 		end
 	end
 end
-
--- CHARACTER PREVIEW groupbox: a live 3D render of the local player's character.
--- Swapped with the Cosmetics/Config menu, so it now sits in the MAIN tab's left
--- column, above the FUN tabbox. Globals on purpose: the main chunk is already at
--- Luau's 200-local limit.
-CharacterPreviewGroup = Tabs.Main:AddLeftGroupbox("CHARACTER PREVIEW", "user")
 
 -- Preview state: the cloned model and the real<->clone part pairs that the live
 -- pose copy runs over every frame. Size (%) scales how large the character is
@@ -3630,7 +3630,7 @@ CharacterPreviewHealthFill.Size = UDim2.new(1, 0, 1, 0)
 CharacterPreviewHealthFill.ZIndex = 7
 CharacterPreviewHealthFill.Parent = CharacterPreviewHealthBack
 
--- Numeric health readout sitting just above the health bar.
+-- Numeric health readout, rotated vertical so it runs alongside the health bar.
 CharacterPreviewHealthText = Instance.new("TextLabel")
 CharacterPreviewHealthText.Name = "PreviewHealthText"
 CharacterPreviewHealthText.BackgroundTransparency = 1
@@ -3641,7 +3641,8 @@ CharacterPreviewHealthText.TextSize = 14
 CharacterPreviewHealthText.TextColor3 = Color3.fromRGB(255, 255, 255)
 CharacterPreviewHealthText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 CharacterPreviewHealthText.TextStrokeTransparency = 0
-CharacterPreviewHealthText.AnchorPoint = Vector2.new(0.5, 1)
+CharacterPreviewHealthText.AnchorPoint = Vector2.new(0.5, 0.5)
+CharacterPreviewHealthText.Rotation = 90
 CharacterPreviewHealthText.Size = UDim2.fromOffset(80, 16)
 CharacterPreviewHealthText.Text = "100"
 CharacterPreviewHealthText.Parent = CharacterPreviewViewport.Holder
@@ -3767,7 +3768,7 @@ function TSG_UpdateCharacterPreviewBox()
 	local ph = math.max((maxY - minY) * vpSize.Y, 1)
 
 	-- Corner-bracket geometry: two short lines per corner (eight in total).
-	local thickness = 2
+	local thickness = 1
 	local armLength = math.clamp(math.min(pw, ph) * 0.22, 8, 26)
 
 	local function placeLine(line, x, y, w, h)
@@ -3785,9 +3786,9 @@ function TSG_UpdateCharacterPreviewBox()
 	placeLine(corners[7], px + pw - armLength, py + ph - thickness, armLength, thickness) -- bottom-right, bottom arm
 	placeLine(corners[8], px + pw - thickness, py + ph - armLength, thickness, armLength) -- bottom-right, right arm
 
-	-- Vertical health bar tucked just to the left of the box, with the numeric
-	-- health readout sitting just above it.
-	local barWidth = 4
+	-- Vertical health bar tucked just to the left of the box, with the vertical
+	-- numeric health readout sitting alongside it.
+	local barWidth = 2
 	local barGap = 6
 	local barX = px - barGap - barWidth
 	local healthBack = CharacterPreviewHealthBack
@@ -3796,7 +3797,7 @@ function TSG_UpdateCharacterPreviewBox()
 	healthBack.Visible = true
 
 	local healthText = CharacterPreviewHealthText
-	healthText.Position = UDim2.fromOffset(barX + barWidth * 0.5, py - 3)
+	healthText.Position = UDim2.fromOffset(barX - 10, py + ph * 0.5)
 	healthText.Visible = true
 
 	-- Lock the overlay now that it is positioned.
