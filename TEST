@@ -3125,9 +3125,9 @@ AdvanceHealConfig:AddSlider("AutoEatCooldown", {
 -- MAIN TAB (COSMETICS / CONFIG / SPECTATE)
 -- ============================================================================
 -- COSMETICS and CONFIG sit side by side in one tabbox. This menu now lives in
--- the MAIN tab's right column (swapped with the character preview). Globals on
+-- the MAIN tab's left column (swapped with the Attach/Fling menu). Globals on
 -- purpose: the main chunk is already at Luau's 200-local register limit.
-CosmeticsTabBox = Tabs.Main:AddRightTabbox()
+CosmeticsTabBox = Tabs.Main:AddLeftTabbox()
 CosmeticsGroup = CosmeticsTabBox:AddTab("COSMETICS", "crown")
 
 CosmeticPresets = {}
@@ -3387,11 +3387,10 @@ CharacterPreviewPairs = {}
 CharacterPreviewSize = 73
 CharacterPreviewFrame = nil
 
--- Overlay state: the corner-box/health-bar freeze flag, the corner bracket frames
--- and the skeleton bone list.
+-- Overlay state: the corner-box/health-bar freeze flag and the corner bracket
+-- frames.
 CharacterPreviewBoxFrozen = false
 CharacterPreviewBoxCorners = {}
-CharacterPreviewBones = nil
 
 -- Full name path of a descendant (relative to root). The preview clone has an
 -- identical hierarchy, so matching paths pair the real and cloned parts.
@@ -3483,66 +3482,6 @@ function TSG_UpdateCharacterPreview()
 			pair.Clone.CFrame = inverseRoot * pair.Real.CFrame
 		end
 	end
-
-	-- Stretch each skeleton bone between its two joints once the pose is copied.
-	local bones = CharacterPreviewBones
-	if bones then
-		for _, bone in ipairs(bones) do
-			local pointA = bone.A.Position
-			local pointB = bone.B.Position
-			local delta = pointB - pointA
-			local length = delta.Magnitude
-			if length > 0.001 then
-				bone.Rod.Size = Vector3.new(0.08, 0.08, length)
-				bone.Rod.CFrame = CFrame.lookAt((pointA + pointB) * 0.5, pointB)
-			end
-		end
-	end
-end
-
--- Skeleton: neon bone rods linking the preview clone's joints. The clone body is
--- made semi-transparent (X-ray) so the skeleton reads through it. The rods are
--- re-stretched every frame by TSG_UpdateCharacterPreview.
-function TSG_BuildCharacterPreviewSkeleton(model)
-	CharacterPreviewBones = {}
-
-	local cloneByName = {}
-	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BasePart") then
-			cloneByName[descendant.Name] = descendant
-			descendant.Transparency = math.max(descendant.Transparency, 0.55)
-		end
-	end
-
-	local connections = {
-		{"Head", "UpperTorso"}, {"UpperTorso", "LowerTorso"},
-		{"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
-		{"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
-		{"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
-		{"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
-		{"Head", "Torso"}, {"Torso", "Left Arm"}, {"Torso", "Right Arm"},
-		{"Torso", "Left Leg"}, {"Torso", "Right Leg"},
-	}
-
-	for _, connection in ipairs(connections) do
-		local partA = cloneByName[connection[1]]
-		local partB = cloneByName[connection[2]]
-		if partA and partB then
-			local rod = Instance.new("Part")
-			rod.Name = "PreviewBone"
-			rod.Anchored = true
-			rod.CanCollide = false
-			rod.CanQuery = false
-			rod.CanTouch = false
-			rod.CastShadow = false
-			rod.Material = Enum.Material.Neon
-			rod.Color = Color3.fromRGB(0, 255, 220)
-			rod.Transparency = 0.15
-			rod.Size = Vector3.new(0.08, 0.08, 0.08)
-			rod.Parent = model
-			table.insert(CharacterPreviewBones, { A = partA, B = partB, Rod = rod })
-		end
-	end
 end
 
 -- Axis-aligned bounds (in the viewport's model space) of every paired preview
@@ -3574,8 +3513,8 @@ end
 
 -- Locks the camera to the front of the character and fills the frame with it.
 -- The preview model is centred on the HumanoidRootPart and always faces -Z, so
--- the camera sits on the -Z side, looking straight at the character so it and
--- the overlay sit dead centre in the frame.
+-- the camera sits on the -Z side, looking at the character with a slight right
+-- nudge so it sits a touch right of centre.
 function TSG_FrameCharacterPreview()
 	local viewport = CharacterPreviewViewport
 	if not viewport then
@@ -3595,8 +3534,12 @@ function TSG_FrameCharacterPreview()
 	-- the size slider scale it: a larger size pulls the camera closer.
 	local distance = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02 * (100 / CharacterPreviewSize)
 
+	-- Nudge the whole view slightly right so the character sits a touch right of
+	-- centre in the frame.
+	local shift = height * 0.04
+
 	viewport:SetFieldOfView(fov)
-	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(0, 0, -distance), centre))
+	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(shift, 0, -distance), centre + Vector3.new(shift, 0, 0)))
 end
 
 -- Rebuilds the preview model/pairs from the current character and reframes it.
@@ -3608,7 +3551,6 @@ function TSG_RefreshCharacterPreview()
 
 	CharacterPreviewModel = TSG_BuildCharacterPreviewModel() or Instance.new("Model")
 	CharacterPreviewPairs = TSG_BuildCharacterPreviewPairs(character, CharacterPreviewModel)
-	TSG_BuildCharacterPreviewSkeleton(CharacterPreviewModel)
 
 	-- Let the overlay re-lock to the freshly framed character.
 	CharacterPreviewBoxFrozen = false
@@ -3688,6 +3630,22 @@ CharacterPreviewHealthFill.Size = UDim2.new(1, 0, 1, 0)
 CharacterPreviewHealthFill.ZIndex = 7
 CharacterPreviewHealthFill.Parent = CharacterPreviewHealthBack
 
+-- Numeric health readout sitting just above the health bar.
+CharacterPreviewHealthText = Instance.new("TextLabel")
+CharacterPreviewHealthText.Name = "PreviewHealthText"
+CharacterPreviewHealthText.BackgroundTransparency = 1
+CharacterPreviewHealthText.ZIndex = 8
+CharacterPreviewHealthText.Visible = false
+CharacterPreviewHealthText.Font = Enum.Font.GothamBold
+CharacterPreviewHealthText.TextSize = 14
+CharacterPreviewHealthText.TextColor3 = Color3.fromRGB(255, 255, 255)
+CharacterPreviewHealthText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+CharacterPreviewHealthText.TextStrokeTransparency = 0
+CharacterPreviewHealthText.AnchorPoint = Vector2.new(0.5, 1)
+CharacterPreviewHealthText.Size = UDim2.fromOffset(80, 16)
+CharacterPreviewHealthText.Text = "100"
+CharacterPreviewHealthText.Parent = CharacterPreviewViewport.Holder
+
 -- Resolves and caches the library's ViewportFrame inside the preview Holder.
 function TSG_GetPreviewViewportFrame()
 	if CharacterPreviewFrame and CharacterPreviewFrame.Parent then
@@ -3714,6 +3672,8 @@ end
 -- locked without moving anything.
 function TSG_UpdatePreviewHealthBar()
 	local humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	local health = humanoid and humanoid.Health or 0
+
 	local fraction = 1
 	if humanoid and humanoid.MaxHealth > 0 then
 		fraction = math.clamp(humanoid.Health / humanoid.MaxHealth, 0, 1)
@@ -3727,6 +3687,10 @@ function TSG_UpdatePreviewHealthBar()
 		fill.BackgroundColor3 = Color3.fromRGB(230, 200, 0)
 	else
 		fill.BackgroundColor3 = Color3.fromRGB(230, 40, 40)
+	end
+
+	if CharacterPreviewHealthText then
+		CharacterPreviewHealthText.Text = tostring(math.floor(health))
 	end
 end
 
@@ -3821,13 +3785,19 @@ function TSG_UpdateCharacterPreviewBox()
 	placeLine(corners[7], px + pw - armLength, py + ph - thickness, armLength, thickness) -- bottom-right, bottom arm
 	placeLine(corners[8], px + pw - thickness, py + ph - armLength, thickness, armLength) -- bottom-right, right arm
 
-	-- Vertical health bar tucked just to the left of the box.
+	-- Vertical health bar tucked just to the left of the box, with the numeric
+	-- health readout sitting just above it.
 	local barWidth = 4
 	local barGap = 6
+	local barX = px - barGap - barWidth
 	local healthBack = CharacterPreviewHealthBack
-	healthBack.Position = UDim2.fromOffset(px - barGap - barWidth, py)
+	healthBack.Position = UDim2.fromOffset(barX, py)
 	healthBack.Size = UDim2.fromOffset(barWidth, ph)
 	healthBack.Visible = true
+
+	local healthText = CharacterPreviewHealthText
+	healthText.Position = UDim2.fromOffset(barX + barWidth * 0.5, py - 3)
+	healthText.Visible = true
 
 	-- Lock the overlay now that it is positioned.
 	CharacterPreviewBoxFrozen = true
@@ -5342,7 +5312,9 @@ end
 
 wireConfigVisibility()
 
-local FunTabBox = Tabs.Main:AddLeftTabbox()
+-- ATTACH / FLING now live in the MAIN tab's right column (swapped with the
+-- Cosmetics/Config menu), below the Spectate/Teleport tabbox.
+local FunTabBox = Tabs.Main:AddRightTabbox()
 local AttachTab = FunTabBox:AddTab("ATTACH", "link")
 local FlingTab = FunTabBox:AddTab("FLING", "swords")
 
