@@ -3380,9 +3380,11 @@ end
 CharacterPreviewGroup = Tabs.Main:AddRightGroupbox("CHARACTER PREVIEW", "user")
 
 -- Preview state: the cloned model and the real<->clone part pairs that the live
--- pose copy runs over every frame.
+-- pose copy runs over every frame. Size (%) scales how large the character is
+-- drawn in the frame; 100 fills it exactly.
 CharacterPreviewModel = nil
 CharacterPreviewPairs = {}
+CharacterPreviewSize = 100
 
 -- Full name path of a descendant (relative to root). The preview clone has an
 -- identical hierarchy, so matching paths pair the real and cloned parts.
@@ -3510,8 +3512,9 @@ function TSG_FrameCharacterPreview()
 	local height = math.max(maxPoint.Y - minPoint.Y, 1)
 
 	local fov = 50
-	-- Fit the character's height into the viewport with a tiny margin.
-	local distance = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02
+	-- Fit the character's height into the viewport with a tiny margin, then let
+	-- the size slider scale it: a larger size pulls the camera closer.
+	local distance = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02 * (100 / CharacterPreviewSize)
 
 	viewport:SetFieldOfView(fov)
 	viewport:SetCameraCFrame(CFrame.lookAt(centre + Vector3.new(0, 0, -distance), centre))
@@ -3541,6 +3544,21 @@ CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview",
 	Interactive = false,
 	AutoFocus = false,
 	Height = 240,
+})
+
+-- Size slider: scales the character inside the frame. 100% fits it exactly,
+-- higher zooms in, lower zooms out.
+CharacterPreviewGroup:AddSlider("CharacterPreviewSize", {
+	Text = "SIZE",
+	Default = 100,
+	Min = 25,
+	Max = 400,
+	Rounding = 0,
+	Suffix = "%",
+	Callback = function(value)
+		CharacterPreviewSize = value
+		TSG_FrameCharacterPreview()
+	end,
 })
 
 -- Fill and frame the preview once the character is available.
