@@ -3373,6 +3373,61 @@ for _, folder in ipairs(soundFolders) do
 	end
 end
 
+-- CHARACTER PREVIEW groupbox: a live 3D render of the local player's character.
+-- Created before MainSideTabBox so it sits above the SPECTATE/TELEPORT tabbox in
+-- the MAIN tab's right column. Globals on purpose: the main chunk is already at
+-- Luau's 200-local limit.
+CharacterPreviewGroup = Tabs.Main:AddRightGroupbox("CHARACTER PREVIEW", "user")
+
+-- Builds a static clone of the current character for the viewport. Scripts and
+-- gameplay instances are stripped so nothing runs inside the preview.
+function TSG_BuildCharacterPreviewModel()
+	local character = LocalPlayer.Character
+	if not character or not character:IsDescendantOf(workspace) then
+		return nil
+	end
+
+	local model = character:Clone()
+	for _, descendant in ipairs(model:GetDescendants()) do
+		if descendant:IsA("BaseScript")
+			or descendant:IsA("Humanoid")
+			or descendant:IsA("Sound")
+			or descendant:IsA("BillboardGui")
+			or descendant:IsA("SurfaceGui")
+			or descendant:IsA("Highlight") then
+			descendant:Destroy()
+		end
+	end
+
+	return model
+end
+
+CharacterPreviewViewport = CharacterPreviewGroup:AddViewport("CharacterPreview", {
+	Object = TSG_BuildCharacterPreviewModel() or Instance.new("Model"),
+	Clone = false,
+	Interactive = true,
+	AutoFocus = true,
+	Height = 220,
+})
+
+function TSG_RefreshCharacterPreview()
+	local model = TSG_BuildCharacterPreviewModel()
+	if model and CharacterPreviewViewport then
+		CharacterPreviewViewport:SetObject(model)
+		CharacterPreviewViewport:Focus()
+	end
+end
+
+-- Character is usually already loaded when the UI is built, but refresh once more
+-- after the first frame in case it streams in late.
+task.defer(TSG_RefreshCharacterPreview)
+
+-- Rebuild the preview on respawn once the new character has loaded.
+track("CharacterPreview_Respawn", LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(1)
+	TSG_RefreshCharacterPreview()
+end))
+
 -- SPECTATE and TELEPORT sit side by side in one right tabbox. Global on
 -- purpose: the main chunk is already at Luau's 200-local limit.
 MainSideTabBox = Tabs.Main:AddRightTabbox()
