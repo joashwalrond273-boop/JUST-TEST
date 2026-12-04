@@ -3174,79 +3174,6 @@ CosmeticsGroup:AddDropdown("BackWearSelect", {
 -- holds all of the colour / target controls.
 ConfigGroup = CosmeticsTabBox:AddTab("CONFIG", "settings")
 
--- Server controls: hop to the lowest-population server, rejoin this one, or
--- switch to another. Moved here from the old SETTINGS menu.
-ConfigGroup:AddButton({
-	Text = "Low Ping Server",
-	Func = function()
-		task.spawn(function()
-			local HttpService = game:GetService("HttpService")
-			local TeleportService = game:GetService("TeleportService")
-			local PlaceId = game.PlaceId
-			local JobId = game.JobId
-
-			local url = "https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?limit=100"
-			local success, result = pcall(function()
-				return game:HttpGet(url)
-			end)
-
-			if not success or not result then
-				Library:Notify({ Title = "Low Ping Server", Description = "Failed to fetch server list.", Time = 3 })
-				return
-			end
-
-			local dataSuccess, decoded = pcall(function()
-				return HttpService:JSONDecode(result)
-			end)
-
-			if not dataSuccess or not decoded or not decoded.data then
-				Library:Notify({ Title = "Low Ping Server", Description = "Failed to parse server list.", Time = 3 })
-				return
-			end
-
-			local servers = {}
-			for _, server in ipairs(decoded.data) do
-				if typeof(server) == "table" and server.id and server.id ~= JobId and server.playing and server.maxPlayers then
-					if server.playing < server.maxPlayers and server.playing > 0 then
-						table.insert(servers, server)
-					end
-				end
-			end
-
-			if #servers == 0 then
-				Library:Notify({ Title = "Low Ping Server", Description = "No alternative servers found.", Time = 3 })
-				return
-			end
-
-			table.sort(servers, function(a, b)
-				return a.playing < b.playing
-			end)
-
-			local bestServer = servers[1]
-			Library:Notify({ Title = "Low Ping Server", Description = "Teleporting to smallest server (" .. tostring(bestServer.playing) .. "/" .. tostring(bestServer.maxPlayers) .. " players)...", Time = 3 })
-
-			task.wait(0.5)
-			pcall(function()
-				TeleportService:TeleportToPlaceInstance(PlaceId, bestServer.id, LocalPlayer)
-			end)
-		end)
-	end,
-})
-
-ConfigGroup:AddButton({
-	Text = "Rejoin Server",
-	Func = function()
-		game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-	end,
-})
-
-ConfigGroup:AddButton({
-	Text = "Switch Server",
-	Func = function()
-		task.spawn(joinLowPingServer)
-	end,
-})
-
 -- Cosmetic presets: save / load the whole look (wear + colours) to one of five
 -- slots. Sits right above the colour controls it captures.
 ConfigGroup:AddSlider("CosmeticPresetSlot", {
@@ -3997,6 +3924,84 @@ end))
 -- SPECTATE and TELEPORT sit side by side in one right tabbox. Global on
 -- purpose: the main chunk is already at Luau's 200-local limit.
 MainSideTabBox = Tabs.Main:AddRightTabbox()
+
+-- SETTINGS group: server controls. Created after the Spectate/Teleport tabbox so
+-- it sits below it in the MAIN tab's right column. Global on purpose: the main
+-- chunk is already at Luau's 200-local limit.
+SettingsGroup = Tabs.Main:AddRightGroupbox("SETTINGS", "settings")
+
+-- Server controls: hop to the lowest-population server, rejoin this one, or
+-- switch to another.
+SettingsGroup:AddButton({
+	Text = "Low Ping Server",
+	Func = function()
+		task.spawn(function()
+			local HttpService = game:GetService("HttpService")
+			local TeleportService = game:GetService("TeleportService")
+			local PlaceId = game.PlaceId
+			local JobId = game.JobId
+
+			local url = "https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?limit=100"
+			local success, result = pcall(function()
+				return game:HttpGet(url)
+			end)
+
+			if not success or not result then
+				Library:Notify({ Title = "Low Ping Server", Description = "Failed to fetch server list.", Time = 3 })
+				return
+			end
+
+			local dataSuccess, decoded = pcall(function()
+				return HttpService:JSONDecode(result)
+			end)
+
+			if not dataSuccess or not decoded or not decoded.data then
+				Library:Notify({ Title = "Low Ping Server", Description = "Failed to parse server list.", Time = 3 })
+				return
+			end
+
+			local servers = {}
+			for _, server in ipairs(decoded.data) do
+				if typeof(server) == "table" and server.id and server.id ~= JobId and server.playing and server.maxPlayers then
+					if server.playing < server.maxPlayers and server.playing > 0 then
+						table.insert(servers, server)
+					end
+				end
+			end
+
+			if #servers == 0 then
+				Library:Notify({ Title = "Low Ping Server", Description = "No alternative servers found.", Time = 3 })
+				return
+			end
+
+			table.sort(servers, function(a, b)
+				return a.playing < b.playing
+			end)
+
+			local bestServer = servers[1]
+			Library:Notify({ Title = "Low Ping Server", Description = "Teleporting to smallest server (" .. tostring(bestServer.playing) .. "/" .. tostring(bestServer.maxPlayers) .. " players)...", Time = 3 })
+
+			task.wait(0.5)
+			pcall(function()
+				TeleportService:TeleportToPlaceInstance(PlaceId, bestServer.id, LocalPlayer)
+			end)
+		end)
+	end,
+})
+
+SettingsGroup:AddButton({
+	Text = "Rejoin Server",
+	Func = function()
+		game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+	end,
+})
+
+SettingsGroup:AddButton({
+	Text = "Switch Server",
+	Func = function()
+		task.spawn(joinLowPingServer)
+	end,
+})
 
 -- MISC group: hit sounds, hit effect and Redeem Codes. It now lives in the
 -- PLAYER tab's right column (swapped with SETTINGS/HUDS). Global on purpose:
