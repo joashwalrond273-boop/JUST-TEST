@@ -3170,6 +3170,79 @@ CosmeticsGroup:AddDropdown("BackWearSelect", {
 -- holds all of the colour / target controls.
 ConfigGroup = CosmeticsTabBox:AddTab("CONFIG", "settings")
 
+-- Server controls: hop to the lowest-population server, rejoin this one, or
+-- switch to another. Moved here from the old SETTINGS menu.
+ConfigGroup:AddButton({
+	Text = "Low Ping Server",
+	Func = function()
+		task.spawn(function()
+			local HttpService = game:GetService("HttpService")
+			local TeleportService = game:GetService("TeleportService")
+			local PlaceId = game.PlaceId
+			local JobId = game.JobId
+
+			local url = "https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?limit=100"
+			local success, result = pcall(function()
+				return game:HttpGet(url)
+			end)
+
+			if not success or not result then
+				Library:Notify({ Title = "Low Ping Server", Description = "Failed to fetch server list.", Time = 3 })
+				return
+			end
+
+			local dataSuccess, decoded = pcall(function()
+				return HttpService:JSONDecode(result)
+			end)
+
+			if not dataSuccess or not decoded or not decoded.data then
+				Library:Notify({ Title = "Low Ping Server", Description = "Failed to parse server list.", Time = 3 })
+				return
+			end
+
+			local servers = {}
+			for _, server in ipairs(decoded.data) do
+				if typeof(server) == "table" and server.id and server.id ~= JobId and server.playing and server.maxPlayers then
+					if server.playing < server.maxPlayers and server.playing > 0 then
+						table.insert(servers, server)
+					end
+				end
+			end
+
+			if #servers == 0 then
+				Library:Notify({ Title = "Low Ping Server", Description = "No alternative servers found.", Time = 3 })
+				return
+			end
+
+			table.sort(servers, function(a, b)
+				return a.playing < b.playing
+			end)
+
+			local bestServer = servers[1]
+			Library:Notify({ Title = "Low Ping Server", Description = "Teleporting to smallest server (" .. tostring(bestServer.playing) .. "/" .. tostring(bestServer.maxPlayers) .. " players)...", Time = 3 })
+
+			task.wait(0.5)
+			pcall(function()
+				TeleportService:TeleportToPlaceInstance(PlaceId, bestServer.id, LocalPlayer)
+			end)
+		end)
+	end,
+})
+
+ConfigGroup:AddButton({
+	Text = "Rejoin Server",
+	Func = function()
+		game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+	end,
+})
+
+ConfigGroup:AddButton({
+	Text = "Switch Server",
+	Func = function()
+		task.spawn(joinLowPingServer)
+	end,
+})
+
 -- Cosmetic presets: save / load the whole look (wear + colours) to one of five
 -- slots. Sits right above the colour controls it captures.
 ConfigGroup:AddSlider("CosmeticPresetSlot", {
@@ -3415,7 +3488,11 @@ function TSG_BuildCharacterPreviewModel()
 
 	local model = character:Clone()
 	for _, descendant in ipairs(model:GetDescendants()) do
-		if descendant:IsA("BaseScript")
+		-- Anything held (a Tool and everything inside it) is dropped so the
+		-- preview shows only the body.
+		if descendant:IsA("Tool") then
+			descendant:Destroy()
+		elseif descendant:IsA("BaseScript")
 			or descendant:IsA("Humanoid")
 			or descendant:IsA("Sound")
 			or descendant:IsA("BillboardGui")
@@ -3424,7 +3501,7 @@ function TSG_BuildCharacterPreviewModel()
 			or descendant:IsA("JointInstance")
 			or descendant:IsA("WeldConstraint") then
 			descendant:Destroy()
-		elseif descendant:IsA("BasePart") then
+		elseif descendant:IsA("BasePart") and descendant.Parent then
 			-- Anchor the parts so the clone stays still inside the viewport and
 			-- only the live pose copy below ever moves it.
 			descendant.Anchored = true
@@ -3824,13 +3901,6 @@ end))
 -- SPECTATE and TELEPORT sit side by side in one right tabbox. Global on
 -- purpose: the main chunk is already at Luau's 200-local limit.
 MainSideTabBox = Tabs.Main:AddRightTabbox()
-
--- SETTINGS / HUDS now live in the MAIN tab's right column (swapped with MISC),
--- created here so they sit below the Spectate/Teleport tabbox. Globals on
--- purpose: the main chunk is already at Luau's 200-local limit.
-PlayerSettingsTabBox = Tabs.Main:AddRightTabbox()
-MainRight = PlayerSettingsTabBox:AddTab("SETTINGS", "settings")
-HudsGroup = PlayerSettingsTabBox:AddTab("HUDS", "layout-dashboard")
 
 -- MISC group: hit sounds, hit effect and Redeem Codes. It now lives in the
 -- PLAYER tab's right column (swapped with SETTINGS/HUDS). Global on purpose:
@@ -5753,6 +5823,12 @@ ImmuneTab:AddSlider("QuickVanishThreshold", {
 	Compact = true,
 })
 
+-- Boss Spawn Notifier: moved here from the old HUDS menu, sitting above Anti-Void.
+ImmuneTab:AddCheckbox("BossSpawnNotifier", {
+	Text = "Boss Spawn Notifier",
+	Default = false,
+})
+
 -- Anti-Void: if you fall below the map, drop you back onto the last place you
 -- were standing instead of dying in the void.
 ImmuneTab:AddCheckbox("AntiVoid", {
@@ -5780,164 +5856,11 @@ do
 	end
 end
 
--- The HUDs live in the HUDS tab next to SETTINGS.
-HudsGroup:AddCheckbox("SessionStatsHud", {
-	Text = "Session Stats HUD",
-	Default = false,
-})
-
-HudsGroup:AddCheckbox("BossSpawnNotifier", {
-	Text = "Boss Spawn Notifier",
-	Default = false,
-})
-
-HudsGroup:AddCheckbox("ShieldNotifier", {
-	Text = "Shield Notifier",
-	Default = false,
-})
-
-MainRight:AddDivider()
-
-MainRight:AddCheckbox("AdminCham", {
-	Text = "Highlight Admin",
-	Default = false,
-})
-
-MainRight:AddCheckbox("AdminSpectateAlert", {
-	Text = "Alert Admin Spectates",
-	Default = false,
-})
-
-MainRight:AddCheckbox("ServerHopOnAdmin", {
-	Text = "Server Hop on Admin Join",
-	Default = false,
-})
-
-MainRight:AddDivider()
-
-do
-	local statsRunning = false
-	local statsGui = nil
-	local statsLabel = nil
-	local sessionStart = 0
-	local statsLastLabel = 0
-
-	local function formatSessionTime(seconds)
-		seconds = math.max(0, math.floor(seconds))
-		local hours = math.floor(seconds / 3600)
-		local minutes = math.floor((seconds % 3600) / 60)
-		local secs = seconds % 60
-		if hours > 0 then
-			return string.format("%d:%02d:%02d", hours, minutes, secs)
-		end
-		return string.format("%02d:%02d", minutes, secs)
-	end
-
-	local function refreshStatsLabel()
-		if not statsLabel then return end
-		statsLabel.Text = string.format("SESSION %s", formatSessionTime(tick() - sessionStart))
-	end
-
-	local function buildStatsHud()
-		local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-		if not playerGui then return end
-
-		statsGui = Instance.new("ScreenGui")
-		statsGui.Name = "XenoSessionStatsHud"
-		statsGui.ResetOnSpawn = false
-		statsGui.IgnoreGuiInset = true
-		statsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		statsGui.Parent = playerGui
-
-		local frame = Instance.new("Frame")
-		frame.Name = "Panel"
-		frame.Position = UDim2.new(0, 16, 0, 190)
-		frame.Size = UDim2.new(0, 150, 0, 16)
-		frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
-		frame.BackgroundTransparency = 0.25
-		frame.BorderSizePixel = 0
-		frame.Active = true
-		frame.Parent = statsGui
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 5)
-		corner.Parent = frame
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Color = Color3.fromRGB(0, 244, 255)
-		stroke.Transparency = 0.4
-		stroke.Thickness = 1
-		stroke.Parent = frame
-
-		statsLabel = Instance.new("TextLabel")
-		statsLabel.Size = UDim2.new(1, -12, 1, 0)
-		statsLabel.Position = UDim2.new(0, 6, 0, 0)
-		statsLabel.BackgroundTransparency = 1
-		statsLabel.Font = Enum.Font.Code
-		statsLabel.TextSize = 9
-		statsLabel.TextColor3 = Color3.fromRGB(0, 244, 255)
-		statsLabel.TextXAlignment = Enum.TextXAlignment.Left
-		statsLabel.Text = "SESSION 00:00"
-		statsLabel.Parent = frame
-
-		local dragging, dragStart, dragPos = false, nil, nil
-		frame.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragStart = input.Position
-				dragPos = frame.Position
-				input.Changed:Connect(function()
-					if input.UserInputState == Enum.UserInputState.End then
-						dragging = false
-					end
-				end)
-			end
-		end)
-		frame.InputChanged:Connect(function(input)
-			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local delta = input.Position - dragStart
-				frame.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + delta.X, dragPos.Y.Scale, dragPos.Y.Offset + delta.Y)
-			end
-		end)
-	end
-
-	Toggles.SessionStatsHud:OnChanged(function()
-		statsRunning = false
-		disconnect("SessionStats_Loop")
-
-		if statsGui then
-			statsGui:Destroy()
-			statsGui = nil
-			statsLabel = nil
-		end
-
-		if not Toggles.SessionStatsHud.Value then
-			Library:Notify({ Title = "Session Stats HUD", Description = "Disabled", Time = 2 })
-			return
-		end
-
-		sessionStart = tick()
-		statsLastLabel = 0
-
-		buildStatsHud()
-		refreshStatsLabel()
-		statsRunning = true
-
-		track("SessionStats_Loop", TSG_LoopConnect(function()
-			if not statsRunning or not statsLabel then return end
-
-			local now = tick()
-			if now - statsLastLabel >= 0.25 then
-				statsLastLabel = now
-				refreshStatsLabel()
-			end
-		end))
-
-		Library:Notify({ Title = "Session Stats HUD", Description = "Enabled", Time = 2 })
-	end)
-end
-
-do
+-- Admin detection: highlight admins, alert when one spectates, and optionally
+-- hop servers when one joins. The controlling toggles live in the Visuals menu.
+-- Wrapped in a global function and invoked later, once the Visuals checkboxes it
+-- binds to have actually been created.
+function TSG_SetupAdminDetection()
 	local ADMIN_NAMES = {
 		["porkchop12309"] = "Porkchop12309",
 		["darkmageofjerome"] = "DarkMageOfJerome",
@@ -6167,106 +6090,6 @@ do
 	end
 end
 
-MainRight:AddButton({
-	Text = "Low Ping Server",
-	Func = function()
-		task.spawn(function()
-			local HttpService = game:GetService("HttpService")
-			local TeleportService = game:GetService("TeleportService")
-			local PlaceId = game.PlaceId
-			local JobId = game.JobId
-
-			local url = "https://games.roblox.com/v1/games/" .. PlaceId .. "/servers/Public?limit=100"
-			local success, result = pcall(function()
-				return game:HttpGet(url)
-			end)
-
-			if not success or not result then
-				Library:Notify({ Title = "Low Ping Server", Description = "Failed to fetch server list.", Time = 3 })
-				return
-			end
-
-			local dataSuccess, decoded = pcall(function()
-				return HttpService:JSONDecode(result)
-			end)
-
-			if not dataSuccess or not decoded or not decoded.data then
-				Library:Notify({ Title = "Low Ping Server", Description = "Failed to parse server list.", Time = 3 })
-				return
-			end
-
-			local servers = {}
-			for _, server in ipairs(decoded.data) do
-				if typeof(server) == "table" and server.id and server.id ~= JobId and server.playing and server.maxPlayers then
-					if server.playing < server.maxPlayers and server.playing > 0 then
-						table.insert(servers, server)
-					end
-				end
-			end
-
-			if #servers == 0 then
-				Library:Notify({ Title = "Low Ping Server", Description = "No alternative servers found.", Time = 3 })
-				return
-			end
-
-			table.sort(servers, function(a, b)
-				return a.playing < b.playing
-			end)
-
-			local bestServer = servers[1]
-			Library:Notify({ Title = "Low Ping Server", Description = "Teleporting to smallest server (" .. tostring(bestServer.playing) .. "/" .. tostring(bestServer.maxPlayers) .. " players)...", Time = 3 })
-
-			task.wait(0.5)
-			pcall(function()
-				TeleportService:TeleportToPlaceInstance(PlaceId, bestServer.id, LocalPlayer)
-			end)
-		end)
-	end,
-})
-
-MainRight:AddButton({
-	Text = "Rejoin Server",
-	Func = function()
-		game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
-	end,
-})
-
-MainRight:AddButton({
-	Text = "Switch Server",
-	Func = function()
-		task.spawn(joinLowPingServer)
-	end,
-})
-
--- Sound Volume: relocated from the NO LAG/CULLING config into the Player
--- SETTINGS tab as a slider. 0 mutes every Sound; new sounds are caught too.
-do
-	local function applySoundVolume(value)
-		for _, inst in ipairs(workspace:GetDescendants()) do
-			if inst:IsA("Sound") then
-				pcall(function() inst.Volume = value end)
-			end
-		end
-	end
-
-	MainRight:AddSlider("NL_Sounds", {
-		Text = "Sound Volume",
-		Default = 1,
-		Min = 0,
-		Max = 1,
-		Rounding = 2,
-		Compact = true,
-		Callback = function(value)
-			TSG_InstUnregister("NL_Sounds")
-			applySoundVolume(value)
-			TSG_InstRegister("NL_Sounds", function(inst)
-				if inst:IsA("Sound") and Options.NL_Sounds then
-					pcall(function() inst.Volume = Options.NL_Sounds.Value end)
-				end
-			end)
-		end,
-	})
-end
 
 
 -- Infinite stamina, no fall damage, anti lava (Behavior > Disabled on workspace.Characters.[name] or Character itself)
@@ -8587,33 +8410,6 @@ do
 	end)
 
 end
-
--- Shield Notifier: raises a notification when the shield breaks (posture break /
--- refire) and again when it is back up. It only reads the same break stamps the
--- Shield HUD uses, so it works whether or not the Shield HUD is enabled.
-Toggles.ShieldNotifier:OnChanged(function()
-	disconnect("ShieldNotifier")
-	local wasBroken = false
-
-	if not Toggles.ShieldNotifier.Value then
-		Library:Notify({ Title = "Shield Notifier", Description = "Disabled", Time = 2 })
-		return
-	end
-
-	track("ShieldNotifier", TSG_LoopConnect(function()
-		local now = tick()
-		local broken = now < (ShieldParryBreakUntil or 0) or now < (ShieldAnimBreakUntil or 0)
-		if broken and not wasBroken then
-			wasBroken = true
-			Library:Notify({ Title = "Shield Notifier", Description = "Shield broke - recharging", Time = 3 })
-		elseif (not broken) and wasBroken then
-			wasBroken = false
-			Library:Notify({ Title = "Shield Notifier", Description = "Shield ready", Time = 2 })
-		end
-	end))
-
-	Library:Notify({ Title = "Shield Notifier", Description = "Enabled", Time = 2 })
-end)
 
 -- Auto Shield: the shield stays down so you attack freely, and is raised only
 -- when an enemy within Parry Distance starts an attack. The game's own posture
@@ -16182,6 +15978,28 @@ VisualLeft:AddCheckbox("SpeedESP", {
 	Default = false,
 })
 
+VisualLeft:AddDivider()
+
+-- Admin alerts: moved here from the old SETTINGS menu, under Show Speed.
+VisualLeft:AddCheckbox("AdminCham", {
+	Text = "Highlight Admin",
+	Default = false,
+})
+
+VisualLeft:AddCheckbox("AdminSpectateAlert", {
+	Text = "Alert Admin Spectates",
+	Default = false,
+})
+
+VisualLeft:AddCheckbox("ServerHopOnAdmin", {
+	Text = "Server Hop on Admin Join",
+	Default = false,
+})
+
+-- The admin detection handlers are wired up here, now that the toggles above
+-- (Highlight Admin / Alert Admin / Server Hop on Admin) exist.
+TSG_SetupAdminDetection()
+
 VisualLeft:AddSlider("ESPDistance", {
 	Text = "Max Distance",
 	Default = 500,
@@ -18691,9 +18509,6 @@ Library:OnUnload(function()
 	end
 	if Toggles.LowQualityLevel and Toggles.LowQualityLevel.Value then
 		Toggles.LowQualityLevel:SetValue(false)
-	end
-	if Options.NL_Sounds then
-		Options.NL_Sounds:SetValue(1)
 	end
 	for _, _nlKey in ipairs({ "NL_Atmosphere", "NL_Throttle", "NL_GC", "NL_Streaming" }) do
 		local _nlToggle = Toggles[_nlKey]
